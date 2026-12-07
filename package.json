@@ -1,0 +1,14 @@
+{
+  "name": "trading-journal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "electron": "45.6.1"
+  }
+}
