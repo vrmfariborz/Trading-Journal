@@ -79,11 +79,7 @@ function diaryFrom(input) {
 }
 
 function copyDiary(diary) {
-  return {
-    day: diary.day,
-    feeling: diary.feeling,
-    whatWentWrong: diary.whatWentWrong,
-  }
+  return diaryFrom(diary)
 }
 
 function tradeFrom(input, id) {
@@ -106,21 +102,55 @@ function tradeFrom(input, id) {
 }
 
 function copyTrade(trade) {
-  return {
-    id: trade.id,
-    day: trade.day,
-    pair: trade.pair,
-    direction: trade.direction,
-    entry: trade.entry,
-    exit: trade.exit,
-    riskPercent: trade.riskPercent,
-    result: trade.result,
-    feeling: trade.feeling,
-    feelingNote: trade.feelingNote,
-    whatWentWrong: trade.whatWentWrong,
-    plan: trade.plan,
-    planSentence: trade.planSentence,
+  return tradeFrom(trade, trade.id)
+}
+
+function fileError(error) {
+  if (error instanceof JournalError) {
+    throw new JournalError("The journal file on this machine could not be read.")
   }
+  throw error
+}
+
+function readStoredTrades(rows) {
+  const trades = []
+  const ids = new Set()
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || typeof row.id !== "string" || row.id.trim() === "") {
+      throw new JournalError("The journal file on this machine could not be read.")
+    }
+    let trade
+    try {
+      trade = tradeFrom(row, row.id)
+    } catch (error) {
+      fileError(error)
+    }
+    if (ids.has(trade.id)) {
+      throw new JournalError("The journal file on this machine could not be read.")
+    }
+    ids.add(trade.id)
+    trades.push(trade)
+  }
+  return trades
+}
+
+function readStoredDiaries(rows) {
+  const diaries = []
+  const days = new Set()
+  for (const row of rows) {
+    let diary
+    try {
+      diary = diaryFrom(row)
+    } catch (error) {
+      fileError(error)
+    }
+    if (days.has(diary.day)) {
+      throw new JournalError("The journal file on this machine could not be read.")
+    }
+    days.add(diary.day)
+    diaries.push(diary)
+  }
+  return diaries
 }
 
 export function journalDirectory(env = process.env, platform = process.platform, home = os.homedir()) {
@@ -144,18 +174,8 @@ export async function openJournal(directory) {
     if (!parsed || !Array.isArray(parsed.trades) || !Array.isArray(parsed.diaries)) {
       throw new JournalError("The journal file on this machine could not be read.")
     }
-    state.trades = parsed.trades.map((trade) => {
-      if (!trade || typeof trade !== "object") {
-        throw new JournalError("The journal file on this machine could not be read.")
-      }
-      return copyTrade(trade)
-    })
-    state.diaries = parsed.diaries.map((diary) => {
-      if (!diary || typeof diary !== "object") {
-        throw new JournalError("The journal file on this machine could not be read.")
-      }
-      return copyDiary(diary)
-    })
+    state.trades = readStoredTrades(parsed.trades)
+    state.diaries = readStoredDiaries(parsed.diaries)
   } catch (error) {
     if (error instanceof JournalError) throw error
     if (error && error.code === "ENOENT") {
@@ -169,12 +189,25 @@ export async function openJournal(directory) {
 
   let pending = Promise.resolve()
 
-  function persist() {
+  function commit(change) {
     const run = pending.then(async () => {
-      const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
-      const body = JSON.stringify({ trades: state.trades, diaries: state.diaries }, null, 2)
-      await writeFile(temporary, body)
-      await rename(temporary, file)
+      const snapshot = {
+        trades: state.trades.slice(),
+        diaries: state.diaries.slice(),
+      }
+      try {
+        change()
+        const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
+        const body = JSON.stringify({ trades: state.trades, diaries: state.diaries }, null, 2)
+        await writeFile(temporary, body)
+        await rename(temporary, file)
+      } catch (error) {
+        state.trades = snapshot.trades
+        state.diaries = snapshot.diaries
+        if (error instanceof JournalError) throw error
+        console.error(error)
+        throw new JournalError("The journal could not be saved on this machine.")
+      }
     })
     pending = run.then(
       () => {},
@@ -186,65 +219,71 @@ export async function openJournal(directory) {
   return {
     async saveTrade(input) {
       const trade = tradeFrom(input, randomUUID())
-      state.trades.push(trade)
-      await persist()
+      await commit(() => {
+        state.trades.push(trade)
+      })
       return copyTrade(trade)
     },
 
     async updateTrade(id, input) {
-      const index = state.trades.findIndex((trade) => trade.id === id)
-      if (index === -1) {
-        throw new JournalError("That trade is not in the journal.")
-      }
       const trade = tradeFrom(input, id)
-      state.trades[index] = trade
-      await persist()
+      await commit(() => {
+        const index = state.trades.findIndex((item) => item.id === id)
+        if (index === -1) {
+          throw new JournalError("That trade is not in the journal.")
+        }
+        state.trades[index] = trade
+      })
       return copyTrade(trade)
     },
 
     async deleteTrade(id) {
-      const index = state.trades.findIndex((trade) => trade.id === id)
-      if (index === -1) {
-        throw new JournalError("That trade is not in the journal.")
-      }
-      state.trades.splice(index, 1)
-      await persist()
+      await commit(() => {
+        const index = state.trades.findIndex((item) => item.id === id)
+        if (index === -1) {
+          throw new JournalError("That trade is not in the journal.")
+        }
+        state.trades.splice(index, 1)
+      })
     },
 
     async saveDiary(input) {
       const diary = diaryFrom(input)
-      if (state.diaries.some((item) => item.day === diary.day)) {
-        throw new JournalError("This day already has a diary.")
-      }
-      state.diaries.push(diary)
-      await persist()
+      await commit(() => {
+        if (state.diaries.some((item) => item.day === diary.day)) {
+          throw new JournalError("This day already has a diary.")
+        }
+        state.diaries.push(diary)
+      })
       return copyDiary(diary)
     },
 
     async updateDiary(day, input) {
       requireDay(day)
-      const index = state.diaries.findIndex((item) => item.day === day)
-      if (index === -1) {
-        throw new JournalError("That day does not have a diary.")
-      }
       const diary = diaryFrom(input)
-      const taken = state.diaries.some((item, itemIndex) => item.day === diary.day && itemIndex !== index)
-      if (taken) {
-        throw new JournalError("This day already has a diary.")
-      }
-      state.diaries[index] = diary
-      await persist()
+      await commit(() => {
+        const index = state.diaries.findIndex((item) => item.day === day)
+        if (index === -1) {
+          throw new JournalError("That day does not have a diary.")
+        }
+        const taken = state.diaries.some((item, itemIndex) => item.day === diary.day && itemIndex !== index)
+        if (taken) {
+          throw new JournalError("This day already has a diary.")
+        }
+        state.diaries[index] = diary
+      })
       return copyDiary(diary)
     },
 
     async deleteDiary(day) {
       requireDay(day)
-      const index = state.diaries.findIndex((item) => item.day === day)
-      if (index === -1) {
-        throw new JournalError("That day does not have a diary.")
-      }
-      state.diaries.splice(index, 1)
-      await persist()
+      await commit(() => {
+        const index = state.diaries.findIndex((item) => item.day === day)
+        if (index === -1) {
+          throw new JournalError("That day does not have a diary.")
+        }
+        state.diaries.splice(index, 1)
+      })
     },
 
     async getDiary(day) {

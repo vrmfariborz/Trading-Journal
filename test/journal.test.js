@@ -1,10 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { journalDirectory, openJournal } from "../src/journal.js"
-import { DIRECTIONS, FEELINGS, PLANS, RESULTS } from "../src/words.js"
 
 async function withJournal(fn) {
   const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
@@ -34,11 +33,10 @@ function aTrade(overrides = {}) {
   }
 }
 
-test("the screen offers the same words the journal stores", async () => {
+test("the screen uses the journal's words", async () => {
   const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
-  for (const word of [...FEELINGS, ...RESULTS, ...DIRECTIONS, ...PLANS]) {
-    assert.equal(screen.includes(`"${word}"`), true, word)
-  }
+  assert.match(screen, /from "\.\/words\.js"/)
+  assert.equal(screen.includes('["calm", "Calm"]'), false)
 })
 
 test("the journal file stays in this machine's folder", () => {
@@ -341,6 +339,72 @@ test("saves that overlap are all kept", async () => {
     )
     assert.equal((await journal.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
   })
+})
+
+test("a save that cannot be written does not stick", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    try {
+      await chmod(directory, 0o555)
+      await assert.rejects(() => journal.saveTrade(aTrade({ pair: "USDJPY" })), /could not be saved/i)
+      await assert.rejects(
+        () => journal.updateTrade(saved.id, aTrade({ pair: "GBPUSD" })),
+        /could not be saved/i,
+      )
+      await assert.rejects(() => journal.deleteTrade(saved.id), /could not be saved/i)
+      await assert.rejects(
+        () => journal.saveDiary({ day: "2026-12-07", feeling: "calm", whatWentWrong: "Rushed." }),
+        /could not be saved/i,
+      )
+    } finally {
+      await chmod(directory, 0o755)
+    }
+
+    const trades = await journal.listTrades("2026-12-07")
+    assert.deepEqual(
+      trades.map((trade) => trade.pair),
+      ["EURUSD"],
+    )
+    assert.equal(await journal.getDiary("2026-12-07"), null)
+
+    await journal.saveTrade(aTrade({ pair: "USDJPY" }))
+    assert.deepEqual(
+      (await journal.listTrades("2026-12-07")).map((trade) => trade.pair),
+      ["EURUSD", "USDJPY"],
+    )
+  })
+})
+
+test("a journal file with a bad feeling is left as it is", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const file = join(directory, "journal.json")
+  const body = JSON.stringify({
+    trades: [
+      {
+        id: "trade-1",
+        day: "2026-12-07",
+        pair: "EURUSD",
+        direction: "long",
+        entry: "1",
+        exit: "2",
+        riskPercent: "1",
+        result: "win",
+        feeling: "happy",
+        feelingNote: "",
+        whatWentWrong: "",
+        plan: "followed",
+        planSentence: "One trade.",
+      },
+    ],
+    diaries: [],
+  })
+  try {
+    await writeFile(file, body)
+    await assert.rejects(() => openJournal(directory), /could not be read/i)
+    assert.equal(await readFile(file, "utf8"), body)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 test("a damaged journal file is left as it is", async () => {

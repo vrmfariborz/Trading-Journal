@@ -1,25 +1,9 @@
-const FEELINGS = [
-  ["calm", "Calm"],
-  ["anxious", "Anxious"],
-  ["revenge", "Revenge"],
-  ["FOMO", "FOMO"],
-  ["distracted", "Distracted"],
-]
-const RESULTS = [
-  ["win", "Win"],
-  ["loss", "Loss"],
-  ["break even", "Break even"],
-]
-const DIRECTIONS = [
-  ["long", "Long"],
-  ["short", "Short"],
-]
-const PLANS = [
-  ["followed", "Followed"],
-  ["broke", "Broke"],
-]
+import { DIRECTIONS, FEELINGS, LABELS, PLANS, RESULTS } from "./words.js"
 
-const LABEL = Object.fromEntries([...FEELINGS, ...RESULTS, ...DIRECTIONS, ...PLANS])
+const FEELING_OPTIONS = FEELINGS.map((word) => [word, LABELS[word]])
+const RESULT_OPTIONS = RESULTS.map((word) => [word, LABELS[word]])
+const DIRECTION_OPTIONS = DIRECTIONS.map((word) => [word, LABELS[word]])
+const PLAN_OPTIONS = PLANS.map((word) => [word, LABELS[word]])
 
 const api = window.journalApi
 const statusNode = () => document.getElementById("status")
@@ -31,7 +15,8 @@ let diary = null
 let diaryEditing = false
 let tradeEditing = null
 let renderCount = 0
-let saving = false
+let savingDiary = false
+let savingTrade = false
 
 function today() {
   const now = new Date()
@@ -154,9 +139,21 @@ async function refresh() {
   render()
 }
 
+function openDiary() {
+  tradeEditing = null
+  diaryEditing = true
+  render()
+}
+
+function openTrade(id) {
+  diaryEditing = false
+  tradeEditing = id
+  render()
+}
+
 async function saveDiary() {
-  if (saving) return
-  saving = true
+  if (savingDiary) return
+  savingDiary = true
   setStatus("")
   try {
     const input = diaryFields()
@@ -171,13 +168,13 @@ async function saveDiary() {
     const saveButton = document.getElementById("save-diary")
     if (saveButton) saveButton.disabled = false
   } finally {
-    saving = false
+    savingDiary = false
   }
 }
 
 async function saveTrade() {
-  if (saving) return
-  saving = true
+  if (savingTrade) return
+  savingTrade = true
   setStatus("")
   try {
     const input = tradeFields()
@@ -192,7 +189,7 @@ async function saveTrade() {
     const saveButton = document.getElementById("save-trade")
     if (saveButton) saveButton.disabled = false
   } finally {
-    saving = false
+    savingTrade = false
   }
 }
 
@@ -225,10 +222,11 @@ function diaryForm() {
   form.className = "form"
   form.append(
     field("Day", dateControl("diary-day", diary ? diary.day : day)),
-    field("Feeling", selectControl("diary-feeling", FEELINGS, diary && diaryEditing ? diary.feeling : "")),
+    field("Feeling", selectControl("diary-feeling", FEELING_OPTIONS, diary && diaryEditing ? diary.feeling : "")),
     field("What went wrong", textControl("textarea", "diary-wrong", diary && diaryEditing ? diary.whatWentWrong : "", "What went wrong today")),
     actions([
       button("Save diary", "primary", () => {
+        if (savingDiary) return
         document.getElementById("save-diary").disabled = true
         saveDiary()
       }),
@@ -239,6 +237,7 @@ function diaryForm() {
     ]),
   )
   form.querySelector(".primary").id = "save-diary"
+  form.querySelector(".row button:last-child").id = "cancel-diary"
   return form
 }
 
@@ -246,15 +245,14 @@ function diaryView() {
   const card = document.createElement("article")
   card.className = "card"
   const feeling = document.createElement("h3")
-  feeling.textContent = LABEL[diary.feeling] || diary.feeling
+  feeling.textContent = LABELS[diary.feeling] || diary.feeling
   card.append(feeling)
   if (diary.whatWentWrong) card.append(paragraph("", diary.whatWentWrong))
   else card.append(paragraph("hint", "Nothing written for what went wrong."))
   card.append(
     actions([
       button("Edit", "", () => {
-        diaryEditing = true
-        render()
+        openDiary()
       }),
       button("Delete", "danger", () => removeDiary()),
     ]),
@@ -277,8 +275,7 @@ function renderDiary() {
   root.append(
     paragraph("", "No diary for this day."),
     button("Write diary", "primary", () => {
-      diaryEditing = true
-      render()
+      openDiary()
     }),
   )
   root.querySelector("button").id = "write-diary"
@@ -290,18 +287,19 @@ function tradeForm(trade) {
   form.append(
     field("Day", dateControl("trade-day", trade ? trade.day : day)),
     field("Pair", textControl("input", "pair", trade && trade.pair, "EURUSD")),
-    field("Direction", selectControl("direction", DIRECTIONS, trade && trade.direction)),
+    field("Direction", selectControl("direction", DIRECTION_OPTIONS, trade && trade.direction)),
     field("Entry", textControl("input", "entry", trade && trade.entry, "Price or time")),
     field("Exit", textControl("input", "exit", trade && trade.exit, "Price or time")),
     field("Risk percent", textControl("input", "risk", trade && trade.riskPercent, "0.50")),
-    field("Result", selectControl("result", RESULTS, trade && trade.result)),
-    field("Feeling", selectControl("feeling", FEELINGS, trade && trade.feeling)),
+    field("Result", selectControl("result", RESULT_OPTIONS, trade && trade.result)),
+    field("Feeling", selectControl("feeling", FEELING_OPTIONS, trade && trade.feeling)),
     field("Feeling note", textControl("textarea", "feeling-note", trade && trade.feelingNote, "")),
     field("What went wrong", textControl("textarea", "went-wrong", trade && trade.whatWentWrong, "")),
-    field("Followed or broke", selectControl("plan", PLANS, trade && trade.plan)),
+    field("Followed or broke", selectControl("plan", PLAN_OPTIONS, trade && trade.plan)),
     field("Sentence", textControl("textarea", "plan-sentence", trade && trade.planSentence, "What you followed or broke")),
     actions([
       button("Save trade", "primary", () => {
+        if (savingTrade) return
         document.getElementById("save-trade").disabled = true
         saveTrade()
       }),
@@ -312,6 +310,7 @@ function tradeForm(trade) {
     ]),
   )
   form.querySelector(".primary").id = "save-trade"
+  form.querySelector(".row button:last-child").id = "cancel-trade"
   return form
 }
 
@@ -325,19 +324,18 @@ function tradeCard(trade) {
   const card = document.createElement("article")
   card.className = `card ${resultClass(trade.result)}`
   const title = document.createElement("h3")
-  title.textContent = `${trade.pair} · ${LABEL[trade.direction] || trade.direction}`
+  title.textContent = `${trade.pair} · ${LABELS[trade.direction] || trade.direction}`
   card.append(
     title,
     paragraph("meta", `Entry ${trade.entry} · Exit ${trade.exit} · Risk ${trade.riskPercent}%`),
-    paragraph("", `${LABEL[trade.result] || trade.result} · ${LABEL[trade.feeling] || trade.feeling}`),
+    paragraph("", `${LABELS[trade.result] || trade.result} · ${LABELS[trade.feeling] || trade.feeling}`),
   )
   if (trade.feelingNote) card.append(paragraph("", trade.feelingNote))
   if (trade.whatWentWrong) card.append(paragraph("", `What went wrong: ${trade.whatWentWrong}`))
-  const planWord = LABEL[trade.plan] || trade.plan
+  const planWord = LABELS[trade.plan] || trade.plan
   card.append(paragraph("", `${planWord}. ${trade.planSentence}`))
   const edit = button("Edit", "edit-trade", () => {
-    tradeEditing = trade.id
-    render()
+    openTrade(trade.id)
   })
   const remove = button("Delete", "delete-trade danger", () => removeTrade(trade.id))
   edit.dataset.id = trade.id
@@ -359,8 +357,7 @@ function renderTrades() {
   }
   if (tradeEditing === null) {
     const add = button("Add trade", "primary", () => {
-      tradeEditing = "new"
-      render()
+      openTrade("new")
     })
     add.id = "add-trade"
     root.append(add)

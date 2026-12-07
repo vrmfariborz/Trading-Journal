@@ -41,6 +41,12 @@ const fillDay = `
   day.dispatchEvent(new Event("change"))
   await window.__journalSmoke.nextRender()
   document.querySelector("#write-diary").click()
+  document.querySelector("#diary-wrong").value = "draft that should close"
+  document.querySelector("#add-trade").click()
+  if (document.querySelector("#diary-wrong")) throw new Error("The diary form stayed open beside the trade form")
+  if (!document.querySelector("#pair")) throw new Error("The trade form did not open")
+  document.querySelector("#cancel-trade").click()
+  document.querySelector("#write-diary").click()
   document.querySelector("#diary-feeling").value = "anxious"
   document.querySelector("#diary-wrong").value = "Held a loser too long."
   document.querySelector("#save-diary").click()
@@ -103,7 +109,7 @@ export async function runSmoke(win) {
     if (trades.length !== 1 || trades[0].pair !== "EURUSD" || trades[0].riskPercent !== "0.50") {
       throw new Error("The saved trade was not stored on this machine.")
     }
-    if (!diary || diary.feeling !== "anxious" || diary.feelingNote) {
+    if (!diary || diary.feeling !== "anxious" || diary.whatWentWrong !== "Held a loser too long." || "feelingNote" in diary) {
       throw new Error("The saved diary was not stored on this machine.")
     }
 
