@@ -11,20 +11,46 @@
       <h1>Trading Journal</h1>
       <p class="lede">One forex day trader. On this machine only.</p>
     </header>
-    <div class="day-bar">
-      <label for="day">Day</label>
-      <input id="day" type="date" />
+    <nav class="tabs" aria-label="Journal">
+      <button type="button" id="tab-day" class="current">Day</button>
+      <button type="button" id="tab-history">History</button>
+    </nav>
+    <div id="day-screen">
+      <div class="day-bar">
+        <label for="day">Day</label>
+        <input id="day" type="date" />
+      </div>
+      <div id="day-list"></div>
+      <p id="banner"></p>
     </div>
-    <div id="day-list"></div>
-    <p id="banner"></p>
     <p id="status" role="alert"></p>
-    <section>
-      <h2>Diary</h2>
-      <div id="diary"></div>
-    </section>
-    <section>
-      <h2>Trades</h2>
-      <div id="trades"></div>
+    <div id="day-screen-rest">
+      <section>
+        <h2>Diary</h2>
+        <div id="diary"></div>
+      </section>
+      <section>
+        <h2>Trades</h2>
+        <div id="trades"></div>
+      </section>
+    </div>
+    <section id="history-screen" hidden>
+      <h2>History</h2>
+      <div class="history-filters">
+        <div class="field search-field">
+          <label for="history-search">Search</label>
+          <input id="history-search" type="search" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="history-plan">Plan</label>
+          <select id="history-plan"></select>
+        </div>
+        <div class="field">
+          <label for="history-feeling">Feeling</label>
+          <select id="history-feeling"></select>
+        </div>
+      </div>
+      <div id="history-list"></div>
     </section>
     <footer>
       <p id="saved-at">Saved on this machine.</p>

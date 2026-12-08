@@ -1,3 +1,4 @@
+import { historyTrades } from "./history.js"
 import { DIRECTIONS, FEELINGS, LABELS, PLANS, RESULTS } from "./words.js"
 
 const FEELING_OPTIONS = FEELINGS.map((word) => [word, LABELS[word]])
@@ -11,9 +12,16 @@ const statusNode = () => document.getElementById("status")
 let day = today()
 let days = []
 let trades = []
+let allTrades = []
 let diary = null
 let diaryEditing = false
 let tradeEditing = null
+let tab = "day"
+let historySearch = ""
+let historyPlan = "all"
+let historyFeeling = "all"
+let historyOpen = null
+let historyLoaded = false
 let renderCount = 0
 let savingDiary = false
 let savingTrade = false
@@ -127,15 +135,21 @@ function diaryFields() {
 
 async function refresh() {
   const requested = day
-  const [nextDays, nextTrades, nextDiary] = await Promise.all([
+  const viewingHistory = tab === "history"
+  const [nextDays, nextTrades, nextDiary, nextAllTrades] = await Promise.all([
     api.listDays(),
     api.listTrades(requested),
     api.getDiary(requested),
+    viewingHistory ? api.listTrades() : Promise.resolve(null),
   ])
-  if (requested !== day) return
+  if (requested !== day || viewingHistory !== (tab === "history")) return
   days = nextDays
   trades = nextTrades
   diary = nextDiary
+  if (viewingHistory) {
+    allTrades = nextAllTrades
+    historyLoaded = true
+  }
   render()
 }
 
@@ -346,22 +360,90 @@ function tradeCard(trade) {
 
 function renderTrades() {
   const root = document.getElementById("trades")
+  const editing = tab === "day" ? tradeEditing : null
   root.replaceChildren()
-  if (tradeEditing === "new") root.append(tradeForm(null))
-  if (trades.length === 0 && tradeEditing !== "new") {
+  if (editing === "new") root.append(tradeForm(null))
+  if (trades.length === 0 && editing !== "new") {
     root.append(paragraph("", "No trades for this day."))
   }
   for (const trade of trades) {
-    if (tradeEditing === trade.id) root.append(tradeForm(trade))
+    if (editing === trade.id) root.append(tradeForm(trade))
     else root.append(tradeCard(trade))
   }
-  if (tradeEditing === null) {
+  if (editing === null) {
     const add = button("Add trade", "primary", () => {
       openTrade("new")
     })
     add.id = "add-trade"
     root.append(add)
   }
+}
+
+function word(value) {
+  return LABELS[value] || value
+}
+
+function historyDetail(trade) {
+  const detail = document.createElement("div")
+  detail.className = "history-detail"
+  detail.append(
+    paragraph("meta", trade.day),
+    paragraph("meta", `Entry ${trade.entry} · Exit ${trade.exit} · Risk ${trade.riskPercent}%`),
+  )
+  if (trade.feelingNote) detail.append(paragraph("", trade.feelingNote))
+  if (trade.whatWentWrong) detail.append(paragraph("", `What went wrong: ${trade.whatWentWrong}`))
+  detail.append(paragraph("", `${word(trade.plan)}. ${trade.planSentence}`))
+  const edit = button("Edit", "edit-trade", () => {
+    historyOpen = trade.id
+    openTrade(trade.id)
+  })
+  edit.dataset.id = trade.id
+  detail.append(actions([edit]))
+  return detail
+}
+
+function historyItem(trade) {
+  if (tradeEditing === trade.id) return tradeForm(trade)
+  const card = document.createElement("article")
+  card.className = `card ${resultClass(trade.result)}`
+  const open = historyOpen === trade.id
+  const row = button(
+    [trade.pair, word(trade.direction), word(trade.result), word(trade.feeling), word(trade.plan)].join(" · "),
+    "history-row",
+    () => {
+      historyOpen = open ? null : trade.id
+      tradeEditing = null
+      render()
+    },
+  )
+  row.setAttribute("aria-expanded", open ? "true" : "false")
+  card.append(row)
+  if (open) card.append(historyDetail(trade))
+  return card
+}
+
+function renderHistory() {
+  const list = document.getElementById("history-list")
+  if (!historyLoaded) {
+    list.replaceChildren()
+    return
+  }
+  const shown = historyTrades(allTrades, {
+    search: historySearch,
+    plan: historyPlan,
+    feeling: historyFeeling,
+  })
+  list.replaceChildren()
+  let visible = shown
+  if (tradeEditing && tradeEditing !== "new" && !shown.some((trade) => trade.id === tradeEditing)) {
+    const editing = allTrades.find((trade) => trade.id === tradeEditing)
+    if (editing) visible = [editing, ...shown]
+  }
+  if (visible.length === 0) {
+    list.append(paragraph("", allTrades.length === 0 ? "No trades yet." : "No trades match."))
+    return
+  }
+  for (const trade of visible) list.append(historyItem(trade))
 }
 
 function renderDays() {
@@ -381,6 +463,12 @@ function renderDays() {
 }
 
 function render() {
+  const onHistory = tab === "history"
+  document.getElementById("day-screen").hidden = onHistory
+  document.getElementById("day-screen-rest").hidden = onHistory
+  document.getElementById("history-screen").hidden = !onHistory
+  document.getElementById("tab-day").className = onHistory ? "" : "current"
+  document.getElementById("tab-history").className = onHistory ? "current" : ""
   const banner = document.getElementById("banner")
   if (days.length === 0 && !diary && trades.length === 0) banner.textContent = "Nothing saved yet."
   else if (!diary && trades.length === 0) banner.textContent = "Nothing saved for this day."
@@ -388,8 +476,61 @@ function render() {
   renderDays()
   renderDiary()
   renderTrades()
+  if (onHistory) renderHistory()
+  else document.getElementById("history-list").replaceChildren()
   renderCount += 1
   document.body.dataset.render = String(renderCount)
+}
+
+function showDay() {
+  if (tab === "day") return
+  tab = "day"
+  tradeEditing = null
+  diaryEditing = false
+  setStatus("")
+  render()
+  refresh()
+}
+
+function showHistory() {
+  if (tab === "history") return
+  tab = "history"
+  tradeEditing = null
+  diaryEditing = false
+  setStatus("")
+  render()
+  refresh()
+}
+
+function addFilterOption(select, value, label) {
+  const option = document.createElement("option")
+  option.value = value
+  option.textContent = label
+  select.append(option)
+}
+
+function bindHistoryFilters() {
+  const search = document.getElementById("history-search")
+  const plan = document.getElementById("history-plan")
+  const feeling = document.getElementById("history-feeling")
+  addFilterOption(plan, "all", "All")
+  for (const [value, label] of PLAN_OPTIONS) addFilterOption(plan, value, label)
+  addFilterOption(feeling, "all", "All")
+  for (const [value, label] of FEELING_OPTIONS) addFilterOption(feeling, value, label)
+  plan.value = "all"
+  feeling.value = "all"
+  search.addEventListener("input", () => {
+    historySearch = search.value
+    if (tab === "history" && !tradeEditing) render()
+  })
+  plan.addEventListener("change", () => {
+    historyPlan = plan.value
+    if (tab === "history" && !tradeEditing) render()
+  })
+  feeling.addEventListener("change", () => {
+    historyFeeling = feeling.value
+    if (tab === "history" && !tradeEditing) render()
+  })
 }
 
 function start() {
@@ -397,6 +538,9 @@ function start() {
     document.body.textContent = "Open this journal with start-journal.bat or npm start."
     return
   }
+  bindHistoryFilters()
+  document.getElementById("tab-day").addEventListener("click", showDay)
+  document.getElementById("tab-history").addEventListener("click", showHistory)
   const dayInput = document.getElementById("day")
   dayInput.value = day
   dayInput.addEventListener("change", () => {

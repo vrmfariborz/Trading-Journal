@@ -69,6 +69,71 @@ const fillDay = `
 })()
 `
 
+const browseHistory = `
+(async () => {
+  document.querySelector("#tab-history").click()
+  await window.__journalSmoke.waitFor("EURUSD · Long · Win · Calm · Followed")
+  if (document.body.innerText.includes("Held a loser too long.")) {
+    throw new Error("The diary is on the history tab")
+  }
+  const search = document.querySelector("#history-search")
+  search.value = "One trade, then done."
+  search.dispatchEvent(new Event("input"))
+  if (!document.body.innerText.includes("EURUSD")) throw new Error("The sentence search missed the trade")
+  search.value = "Held a loser too long."
+  search.dispatchEvent(new Event("input"))
+  if (document.body.innerText.includes("EURUSD")) throw new Error("Diary text matched a trade")
+  search.value = "long"
+  search.dispatchEvent(new Event("input"))
+  if (document.body.innerText.includes("EURUSD")) throw new Error("Search matched the direction")
+  search.value = ""
+  search.dispatchEvent(new Event("input"))
+  if (!document.body.innerText.includes("EURUSD · Long · Win · Calm · Followed")) {
+    throw new Error("Clearing search did not bring the trade back")
+  }
+  const plan = document.querySelector("#history-plan")
+  plan.value = "broke"
+  plan.dispatchEvent(new Event("change"))
+  if (document.body.innerText.includes("EURUSD")) throw new Error("Plan filter kept a followed trade")
+  plan.value = "all"
+  plan.dispatchEvent(new Event("change"))
+  const feeling = document.querySelector("#history-feeling")
+  feeling.value = "revenge"
+  feeling.dispatchEvent(new Event("change"))
+  if (document.body.innerText.includes("EURUSD")) throw new Error("Feeling filter kept a calm trade")
+  feeling.value = "calm"
+  feeling.dispatchEvent(new Event("change"))
+  if (!document.body.innerText.includes("EURUSD")) throw new Error("Feeling filter dropped a calm trade")
+  feeling.value = "all"
+  feeling.dispatchEvent(new Event("change"))
+  document.querySelector(".history-row").click()
+  if (!document.body.innerText.includes("1.0850")) throw new Error("Opening the row did not show the entry")
+  if (!document.body.innerText.includes("One trade, then done.")) throw new Error("Opening the row did not show the sentence")
+  if (!document.body.innerText.includes("2026-12-07")) throw new Error("Opening the row did not show the day")
+  document.querySelector("#history-list .edit-trade").click()
+  if (document.querySelector("#pair").value !== "EURUSD") throw new Error("Edit did not open the saved trade")
+  document.querySelector("#feeling-note").value = "Checked from history."
+  document.querySelector("#save-trade").click()
+  await window.__journalSmoke.nextRender()
+  if (!document.body.innerText.includes("Checked from history.")) throw new Error("The edited note was not saved")
+  if (document.querySelector("#history-list #pair")) throw new Error("The edit form stayed open")
+  document.querySelector("#history-list .edit-trade").click()
+  document.querySelector("#feeling-note").value = "Waited for the level."
+  document.querySelector("#save-trade").click()
+  await window.__journalSmoke.nextRender()
+  if (!document.body.innerText.includes("Waited for the level.")) throw new Error("The note was not restored")
+})()
+`
+
+const backToDay = `
+(async () => {
+  document.querySelector("#tab-day").click()
+  await window.__journalSmoke.nextRender()
+  if (!document.body.innerText.includes("Held a loser too long.")) throw new Error("The day diary did not come back")
+  if (!document.body.innerText.includes("EURUSD")) throw new Error("The day trade did not come back")
+})()
+`
+
 const editAndDelete = `
 (async () => {
   document.querySelector(".edit-trade").click()
@@ -102,6 +167,9 @@ export async function runSmoke(win) {
     await shoot(win, "01-empty.png")
     await win.webContents.executeJavaScript(fillDay, true)
     await shoot(win, "02-trade-and-diary.png")
+    await win.webContents.executeJavaScript(browseHistory, true)
+    await shoot(win, "03-history.png")
+    await win.webContents.executeJavaScript(backToDay, true)
 
     const saved = await openJournal(journalDirectory())
     const trades = await saved.listTrades("2026-12-07")
@@ -114,7 +182,7 @@ export async function runSmoke(win) {
     }
 
     await win.webContents.executeJavaScript(editAndDelete, true)
-    await shoot(win, "03-after-delete.png")
+    await shoot(win, "04-after-delete.png")
 
     const after = await openJournal(journalDirectory())
     if ((await after.listTrades()).length !== 0 || (await after.getDiary("2026-12-07")) !== null) {

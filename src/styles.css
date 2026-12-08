@@ -58,11 +58,43 @@ h3 {
   margin: 0.35rem 0 0;
 }
 
+.tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 1.25rem;
+}
+
 .day-bar {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   margin-top: 1.25rem;
+}
+
+.history-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 0.75rem;
+}
+
+.history-filters .search-field {
+  grid-column: 1 / -1;
+}
+
+button.history-row {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.history-detail {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
 }
 
 #day-list {
