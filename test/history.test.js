@@ -8,10 +8,12 @@ import { openJournal } from "../src/journal.js"
 
 async function withJournal(fn) {
   const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  let journal
   try {
-    const journal = await openJournal(directory)
+    journal = await openJournal(directory)
     await fn(journal, directory)
   } finally {
+    if (journal) await journal.close()
     await rm(directory, { recursive: true, force: true })
   }
 }

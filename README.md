@@ -4,16 +4,9 @@ A local journal for one forex day trader. Trades and a diary stay on this machin
 
 ## Open it on Windows
 
-Install the long-term support version of Node.js from [nodejs.org](https://nodejs.org) if it is not already installed. Then double-click `start-journal.bat` in this folder.
+Download the zip named `TradingJournal-<version>-win-x64.zip` from the [latest release](https://github.com/vrmfariborz/Trading-Journal/releases/latest). Unzip it. Open the `TradingJournal` folder and double-click `TradingJournal.exe`.
 
-The first time, that installs the window and opens the journal. After that, the same double-click opens it.
-
-From a terminal in this folder, the same steps are:
-
-```
-npm install
-npm start
-```
+That is the whole install. Node.js is not required, and there is no setup wizard. Windows may ask you to confirm that you trust the program the first time it opens.
 
 ## Where it is saved
 
@@ -28,3 +21,18 @@ A trade has a pair, long or short, entry, exit, the risk percent you type, a res
 A diary is one per day you pick. It has the same five feelings and a note for what went wrong that day.
 
 You can edit a trade or a diary after saving it. Delete removes that trade or that diary. There is no trash and no undo. Deleting a diary leaves that day's trades.
+
+## Work on the journal
+
+Install the long-term support version of Node.js from [nodejs.org](https://nodejs.org) if it is not already installed. Then, in this folder:
+
+```
+npm install
+npm start
+```
+
+On Windows, `start-journal.bat` does those same steps.
+
+## Publish a Windows build
+
+Set `version` in `package.json` to the release you want, commit that, and push a matching tag such as `v1.0.0`. The workflow `.github/workflows/windows-portable.yml` runs on Windows x64, builds `TradingJournal-1.0.0-win-x64.zip`, and attaches that zip to the GitHub Release for the tag. The same workflow also builds the zip on a pull request and uploads it as a workflow artifact, without publishing a release.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -7,10 +7,12 @@ import { journalDirectory, openJournal } from "../src/journal.js"
 
 async function withJournal(fn) {
   const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  let journal
   try {
-    const journal = await openJournal(directory)
+    journal = await openJournal(directory)
     await fn(journal, directory)
   } finally {
+    if (journal) await journal.close()
     await rm(directory, { recursive: true, force: true })
   }
 }
@@ -52,6 +54,15 @@ test("the journal file stays in this machine's folder", () => {
     journalDirectory({}, "linux", "/home/ada"),
     "/home/ada/.local/share/trading-journal",
   )
+})
+
+test("a closed journal can be closed again and its folder removed", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const journal = await openJournal(directory)
+  await journal.saveTrade(aTrade())
+  await journal.close()
+  await journal.close()
+  await rm(directory, { recursive: true, force: true })
 })
 
 test("risk percent accepts 0 and 100 and refuses a number outside that", async () => {
@@ -174,8 +185,12 @@ test("deleting a trade removes it for good", async () => {
 
     assert.deepEqual(await journal.listTrades(), [])
     const reopened = await openJournal(directory)
-    assert.deepEqual(await reopened.listTrades(), [])
-    await assert.rejects(() => reopened.deleteTrade(saved.id), /not in the journal/i)
+    try {
+      assert.deepEqual(await reopened.listTrades(), [])
+      await assert.rejects(() => reopened.deleteTrade(saved.id), /not in the journal/i)
+    } finally {
+      await reopened.close()
+    }
   })
 })
 
@@ -265,9 +280,13 @@ test("deleting a diary removes only that diary", async () => {
     )
 
     const reopened = await openJournal(directory)
-    assert.equal(await reopened.getDiary("2026-12-07"), null)
-    assert.equal((await reopened.listTrades("2026-12-07")).length, 2)
-    await assert.rejects(() => reopened.deleteDiary("2026-12-07"), /does not have a diary/i)
+    try {
+      assert.equal(await reopened.getDiary("2026-12-07"), null)
+      assert.equal((await reopened.listTrades("2026-12-07")).length, 2)
+      await assert.rejects(() => reopened.deleteDiary("2026-12-07"), /does not have a diary/i)
+    } finally {
+      await reopened.close()
+    }
   })
 })
 
@@ -306,8 +325,12 @@ test("the journal is still there after it is opened again", async () => {
     await journal.saveDiary({ day: "2026-12-07", feeling: "calm", whatWentWrong: "Nothing." })
 
     const again = await openJournal(directory)
-    assert.equal((await again.listTrades("2026-12-07"))[0].feelingNote, "Steady.")
-    assert.equal((await again.getDiary("2026-12-07")).whatWentWrong, "Nothing.")
+    try {
+      assert.equal((await again.listTrades("2026-12-07"))[0].feelingNote, "Steady.")
+      assert.equal((await again.getDiary("2026-12-07")).whatWentWrong, "Nothing.")
+    } finally {
+      await again.close()
+    }
   })
 })
 
@@ -344,8 +367,11 @@ test("saves that overlap are all kept", async () => {
 test("a save that cannot be written does not stick", async () => {
   await withJournal(async (journal, directory) => {
     const saved = await journal.saveTrade(aTrade())
+    // SQLite needs to create this rollback file beside the database. A directory
+    // in its place makes the save fail on Windows and on Linux.
+    const blocked = join(directory, "journal.sqlite-journal")
+    await mkdir(blocked)
     try {
-      await chmod(directory, 0o555)
       await assert.rejects(() => journal.saveTrade(aTrade({ pair: "USDJPY" })), /could not be saved/i)
       await assert.rejects(
         () => journal.updateTrade(saved.id, aTrade({ pair: "GBPUSD" })),
@@ -357,7 +383,7 @@ test("a save that cannot be written does not stick", async () => {
         /could not be saved/i,
       )
     } finally {
-      await chmod(directory, 0o755)
+      await rm(blocked, { recursive: true, force: true })
     }
 
     const trades = await journal.listTrades("2026-12-07")
@@ -408,9 +434,11 @@ test("an old journal.json is copied into sqlite once and then left unchanged", a
     ],
     diaries: [{ day: "2026-12-07", feeling: "anxious", whatWentWrong: "Rushed the last one." }],
   })
+  let journal
+  let again
   try {
     await writeFile(file, body)
-    const journal = await openJournal(directory)
+    journal = await openJournal(directory)
     const trades = await journal.listTrades("2026-12-07")
     assert.equal(trades.length, 1)
     assert.equal(trades[0].id, "trade-1")
@@ -421,13 +449,15 @@ test("an old journal.json is copied into sqlite once and then left unchanged", a
     await journal.deleteTrade("trade-1")
     assert.equal(await readFile(file, "utf8"), body)
 
-    const again = await openJournal(directory)
+    again = await openJournal(directory)
     assert.deepEqual(
       (await again.listTrades()).map((item) => item.pair),
       ["USDJPY"],
     )
     assert.equal((await again.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
   } finally {
+    if (again) await again.close()
+    if (journal) await journal.close()
     await rm(directory, { recursive: true, force: true })
   }
 })
