@@ -2,13 +2,17 @@
   "name": "trading-journal",
   "private": true,
   "version": "1.0.0",
+  "description": "A local journal for one forex day trader.",
   "type": "module",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test"
+    "test": "node --test",
+    "dist:win": "node script/package-windows.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
+    "@electron/asar": "4.3.4",
+    "@electron/packager": "20.3.1",
     "electron": "45.6.1"
   }
 }

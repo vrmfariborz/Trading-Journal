@@ -1,0 +1,44 @@
+name: Windows portable
+
+on:
+  pull_request:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  portable-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build the portable Windows x64 zip
+        run: npm run dist:win
+
+      - name: Upload the zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: TradingJournal-win-x64
+          path: release/TradingJournal-*-win-x64.zip
+          if-no-files-found: error
+
+      - name: Attach the zip to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/TradingJournal-*-win-x64.zip
+          fail_on_unmatched_files: true
