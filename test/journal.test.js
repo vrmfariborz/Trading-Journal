@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -367,8 +367,11 @@ test("saves that overlap are all kept", async () => {
 test("a save that cannot be written does not stick", async () => {
   await withJournal(async (journal, directory) => {
     const saved = await journal.saveTrade(aTrade())
+    // SQLite needs to create this rollback file beside the database. A directory
+    // in its place makes the save fail on Windows and on Linux.
+    const blocked = join(directory, "journal.sqlite-journal")
+    await mkdir(blocked)
     try {
-      await chmod(directory, 0o555)
       await assert.rejects(() => journal.saveTrade(aTrade({ pair: "USDJPY" })), /could not be saved/i)
       await assert.rejects(
         () => journal.updateTrade(saved.id, aTrade({ pair: "GBPUSD" })),
@@ -380,7 +383,7 @@ test("a save that cannot be written does not stick", async () => {
         /could not be saved/i,
       )
     } finally {
-      await chmod(directory, 0o755)
+      await rm(blocked, { recursive: true, force: true })
     }
 
     const trades = await journal.listTrades("2026-12-07")

@@ -393,8 +393,8 @@ function journalApi(db, statements) {
 
   function write(change) {
     const run = pending.then(() => {
-      db.exec("BEGIN IMMEDIATE")
       try {
+        db.exec("BEGIN IMMEDIATE")
         const value = change()
         db.exec("COMMIT")
         return value
