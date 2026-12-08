@@ -1,0 +1,22 @@
+---
+description: Invariants for the one-machine trading journal
+alwaysApply: true
+---
+
+Read AGENTS.md before changing the journal. That file is the map.
+
+The Windows journal file stays at %APPDATA%\TradingJournal\journal.sqlite. JOURNAL_DIR is the test override.
+
+Do not change the SQLite tables, History search, or History filters unless the task says so.
+
+New checks belong in src/journal.js. The screen displays and sends. It does not decide whether a save is valid.
+
+A failed save must leave the stored rows as they are.
+
+Tests use node:test via npm test. Close the journal before a test deletes its directory.
+
+The install users download is the Windows x64 zip: unzip and run. Do not add an installer wizard or a Node requirement for that zip.
+
+Keep the existing plain style. Do not add a framework or a second database library.
+
+Do not add accounts, cloud sync, pips, money amounts, or a library of plan rules.
