@@ -17,7 +17,9 @@ npm start
 
 ## Where it is saved
 
-On Windows the journal file is `%APPDATA%\TradingJournal\journal.json`. The app does not upload it.
+On Windows the journal is a SQLite file at `%APPDATA%\TradingJournal\journal.sqlite`. The app does not upload it.
+
+If that folder already has a `journal.json` from an older version, the app copies those trades and diaries into `journal.sqlite` the first time it opens. After that it only reads and writes the SQLite file. The old `journal.json` stays where it is, and later edits are not written back to it.
 
 ## What you can record
 

@@ -375,6 +375,63 @@ test("a save that cannot be written does not stick", async () => {
   })
 })
 
+test("a new journal is stored in sqlite and does not write journal.json", async () => {
+  await withJournal(async (journal, directory) => {
+    await journal.saveTrade(aTrade())
+    await journal.saveDiary({ day: "2026-12-07", feeling: "calm", whatWentWrong: "Nothing." })
+    await assert.rejects(readFile(join(directory, "journal.json"), "utf8"), { code: "ENOENT" })
+    const database = await readFile(join(directory, "journal.sqlite"))
+    assert.ok(database.length > 0)
+  })
+})
+
+test("an old journal.json is copied into sqlite once and then left unchanged", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const file = join(directory, "journal.json")
+  const body = JSON.stringify({
+    trades: [
+      {
+        id: "trade-1",
+        day: "2026-12-07",
+        pair: "EURUSD",
+        direction: "long",
+        entry: "1.0850",
+        exit: "1.0870",
+        riskPercent: "0.50",
+        result: "win",
+        feeling: "calm",
+        feelingNote: "Steady.",
+        whatWentWrong: "",
+        plan: "followed",
+        planSentence: "One trade.",
+      },
+    ],
+    diaries: [{ day: "2026-12-07", feeling: "anxious", whatWentWrong: "Rushed the last one." }],
+  })
+  try {
+    await writeFile(file, body)
+    const journal = await openJournal(directory)
+    const trades = await journal.listTrades("2026-12-07")
+    assert.equal(trades.length, 1)
+    assert.equal(trades[0].id, "trade-1")
+    assert.equal(trades[0].feelingNote, "Steady.")
+    assert.equal((await journal.getDiary("2026-12-07")).feeling, "anxious")
+
+    await journal.saveTrade(aTrade({ day: "2026-12-08", pair: "USDJPY" }))
+    await journal.deleteTrade("trade-1")
+    assert.equal(await readFile(file, "utf8"), body)
+
+    const again = await openJournal(directory)
+    assert.deepEqual(
+      (await again.listTrades()).map((item) => item.pair),
+      ["USDJPY"],
+    )
+    assert.equal((await again.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test("a journal file with a bad feeling is left as it is", async () => {
   const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
   const file = join(directory, "journal.json")
