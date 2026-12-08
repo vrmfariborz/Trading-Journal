@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld("journalApi", {
   saveTrade: (input) => call("journal:saveTrade", input),
   updateTrade: (id, input) => call("journal:updateTrade", { id, input }),
   deleteTrade: (id) => call("journal:deleteTrade", id),
-  listTrades: (day) => call("journal:listTrades", day),
+  listTrades: (day) => (day === undefined ? call("journal:listTrades") : call("journal:listTrades", day)),
   saveDiary: (input) => call("journal:saveDiary", input),
   updateDiary: (day, input) => call("journal:updateDiary", { day, input }),
   deleteDiary: (day) => call("journal:deleteDiary", day),
