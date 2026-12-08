@@ -1,0 +1,48 @@
+# Trading Journal
+
+A local journal for one forex day trader. Trades and one diary per day stay on this machine. There is no account, no cloud, and no sharing. The app does not calculate win or loss, does not store pips or money amounts, and does not keep a library of plan rules.
+
+## Where the journal is saved
+
+- Windows: `%APPDATA%\TradingJournal\journal.sqlite` (`journalDirectory` in `src/journal.js`). If `APPDATA` is unset, `%USERPROFILE%\AppData\Roaming\TradingJournal`.
+- `JOURNAL_DIR` overrides the directory. Tests use that.
+- Other platforms: `~/.local/share/trading-journal`.
+- The database file name is `journal.sqlite`. An older `journal.json` in that folder is copied in once, the first time the SQLite file is created. Later edits are not written back to the JSON file.
+- A failed save must leave the rows already stored as they are. SQLite uses `journal_mode` `DELETE` so a save can write its rollback file beside the database.
+
+## What a trade and a diary are
+
+A trade: pair, direction (long or short), entry, exit, risk percent (typed, never calculated), result (win, loss, or break even), one feeling (calm, anxious, revenge, FOMO, or distracted), a feeling note, what went wrong, and followed or broke plus a sentence. Entry and exit are text the trader types. A diary is one per day: the same feelings and a note for what went wrong that day. Edit changes a saved trade or diary. Delete removes that trade or that diary for good. There is no trash and no undo. Deleting a diary leaves that day's trades. The closed lists and their labels live in `src/words.js`.
+
+## How the code is split
+
+- `src/journal.js` opens the database, checks a trade or diary before it is stored, and saves, updates, deletes, and lists. It is the only module that talks to SQLite (`node:sqlite`). Public surface: `JournalError`, `journalDirectory`, `openJournal`. The object `openJournal` returns is the journal: `saveTrade`, `updateTrade`, `deleteTrade`, `listTrades`, `saveDiary`, `updateDiary`, `deleteDiary`, `getDiary`, `listDays`, and `close`. Put new checks here, not in the screen.
+- `src/history.js` is `historyTrades`. It filters an already-loaded list. Search matches pair, what went wrong, the feeling note, and the plan sentence. Filters are followed or broke, and feeling. Newest stored trade comes first. Do not change that search or those filters unless the task says so.
+- `src/words.js` holds `FEELINGS`, `RESULTS`, `DIRECTIONS`, `PLANS`, and `LABELS`.
+- `src/main.js` is the Electron process. One instance. It opens the journal, registers IPC handlers, and shows one window. The window uses a preload script, `contextIsolation`, and no `nodeIntegration`. The screen cannot open new windows or navigate away.
+- `src/preload.cjs` is the bridge the page calls. It is CommonJS because Electron loads it as the preload.
+- `src/renderer.js` and `src/index.html` are the one screen. The screen shows the journal and sends what the trader typed. It does not decide whether a save is valid.
+- `src/smoke.js` runs only when `JOURNAL_SMOKE=1`.
+- `script/package-windows.mjs` builds the portable Windows zip.
+- `test/` holds `node:test` files. A test that opens a journal must call `close()` before it deletes the directory, or Windows leaves the SQLite file locked.
+
+## Commands
+
+From the repo root, after Node.js is installed:
+
+- `npm install`
+- `npm start` launches Electron
+- `npm test` runs `node --test`
+- `npm run dist:win` builds `release/TradingJournal-<version>-win-x64.zip` on the machine it runs on. The published zip is built by GitHub Actions on `windows-latest`, not by a Linux run of that script.
+
+## The Windows zip
+
+Portable means unzip and run. No Node install and no setup wizard. The user download is `TradingJournal-<version>-win-x64.zip` from GitHub Releases. Inside the `TradingJournal` folder: `TradingJournal.exe` and `START.txt`. The journal data is not inside the zip. It stays at `%APPDATA%\TradingJournal\journal.sqlite`. Publishing: set `version` in `package.json`, push a tag `v*` (for example `v1.0.0`). `.github/workflows/windows-portable.yml` runs the tests on Windows, builds the zip, and attaches it to that release. The same workflow builds the zip on a pull request and uploads it as an artifact, without publishing a release.
+
+## When you change the journal
+
+- Run `npm test` before you claim a code change works.
+- Leave the SQLite tables, History search, and History filters as they are unless the task asks you to change them.
+- Leave the Windows journal path as it is unless the task asks you to change it.
+- Match the writing already in the files: short functions, plain words, no new framework, no new database library.
+- Do not add accounts, cloud sync, pips, money amounts, or a stored list of plan rules.
