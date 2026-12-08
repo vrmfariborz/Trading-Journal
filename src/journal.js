@@ -343,7 +343,7 @@ function importLegacy(db, statements, legacy) {
 }
 
 export function journalDirectory(env = process.env, platform = process.platform, home = os.homedir()) {
-  const paths = platform === "win32" ? path.win32 : path
+  const paths = platform === "win32" ? path.win32 : path.posix
   if (env.JOURNAL_DIR) return env.JOURNAL_DIR
   if (platform === "win32") {
     const base = env.APPDATA || paths.join(home, "AppData", "Roaming")
@@ -504,6 +504,22 @@ function journalApi(db, statements) {
     async listTrades(day) {
       const rows = day === undefined ? statements.listTrades.all() : statements.listTradesByDay.all(day)
       return rows.map((row) => copyTrade(row))
+    },
+
+    close() {
+      const run = pending.then(() => {
+        try {
+          db.close()
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (!/not open|already closed/i.test(message)) throw error
+        }
+      })
+      pending = run.then(
+        () => {},
+        () => {},
+      )
+      return run
     },
   }
 }
