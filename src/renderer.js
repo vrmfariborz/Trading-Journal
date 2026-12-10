@@ -583,20 +583,48 @@ function historyItem(trade) {
   if (tradeEditing === trade.id) return tradeForm(trade)
   const card = document.createElement("article")
   card.className = `card ${resultClass(trade.result)}`
-  const open = historyOpen === trade.id
+  const expanded = historyOpen === trade.id
+  const line = document.createElement("div")
+  line.className = "history-line"
   const row = button(
     [trade.pair, word(trade.direction), word(trade.result), word(trade.feeling), word(trade.plan)].join(" · "),
     "history-row",
     () => {
-      historyOpen = open ? null : trade.id
+      historyOpen = expanded ? null : trade.id
       tradeEditing = null
       render()
     },
   )
-  row.setAttribute("aria-expanded", open ? "true" : "false")
-  card.append(row)
-  if (open) card.append(historyDetail(trade))
+  row.setAttribute("aria-expanded", expanded ? "true" : "false")
+  line.append(row)
+  if (trade.picture) {
+    const openPicture = button("Open picture", "open-picture", () => {
+      openTradePicture(trade)
+    })
+    openPicture.dataset.id = trade.id
+    line.append(openPicture)
+  }
+  card.append(line)
+  if (trade.picture && trade.pictureMissing) card.append(paragraph("hint", "The picture is missing."))
+  if (expanded) card.append(historyDetail(trade))
   return card
+}
+
+async function openTradePicture(trade) {
+  const name = trade && trade.picture
+  if (!name) {
+    setStatus("The picture is missing.")
+    return
+  }
+  setStatus("")
+  try {
+    await api.openPicture(name)
+  } catch (error) {
+    setStatus(error.message)
+    if (error.message !== "The picture is missing.") return
+    rememberTrade({ ...trade, picture: name, pictureMissing: true })
+    render()
+  }
 }
 
 function showHistoryNumbers(trades) {
@@ -729,12 +757,48 @@ function bindHistoryFilters() {
   })
 }
 
+let choosingFolder = false
+
+function showSavedFolder(savedFolder) {
+  document.getElementById("saved-at").textContent = `Saved on this machine in ${savedFolder}.`
+}
+
+async function chooseJournalFolder() {
+  if (choosingFolder || savingTrade || savingDiary) return
+  choosingFolder = true
+  setStatus("")
+  try {
+    const next = await api.chooseFolder()
+    if (!next) return
+    await releaseHeldPicture()
+    const stored = await api.useFolder(next)
+    if (!stored) return
+    showSavedFolder(stored)
+    day = today()
+    document.getElementById("day").value = day
+    diaryEditing = false
+    tradeEditing = null
+    historyOpen = null
+    historyLoaded = false
+    trades = []
+    allTrades = []
+    days = []
+    diary = null
+    await refresh()
+  } catch (error) {
+    setStatus(error.message)
+  } finally {
+    choosingFolder = false
+  }
+}
+
 function start() {
   if (!api) {
     document.body.textContent = "Open this journal with start-journal.bat or npm start."
     return
   }
   bindHistoryFilters()
+  document.getElementById("settings").addEventListener("click", chooseJournalFolder)
   document.getElementById("tab-day").addEventListener("click", showDay)
   document.getElementById("tab-history").addEventListener("click", showHistory)
   const dayInput = document.getElementById("day")
@@ -747,8 +811,8 @@ function start() {
     setStatus("")
     refresh()
   })
-  api.savedAt().then((folder) => {
-    document.getElementById("saved-at").textContent = `Saved on this machine in ${folder}.`
+  api.savedAt().then((savedFolder) => {
+    showSavedFolder(savedFolder)
   })
   refresh()
 }

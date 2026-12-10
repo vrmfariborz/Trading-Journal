@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs"
-import { access, mkdir, readFile, rm } from "node:fs/promises"
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { DIRECTIONS, FEELINGS, PLANS, RESULTS } from "./words.js"
 
 const JSON_NAME = "journal.json"
 const DATABASE_NAME = "journal.sqlite"
+const FOLDER_FILE = "folder.txt"
 const SCREENSHOTS = "screenshots"
 const PICTURE_NAME = /^\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.(png|jpg)$/
 const IMPORTED_KEY = "json_imported"
@@ -509,6 +510,32 @@ export function journalDirectory(env = process.env, platform = process.platform,
     return paths.join(base, "TradingJournal")
   }
   return paths.join(home, ".local", "share", "trading-journal")
+}
+
+export async function journalFolder(env = process.env, platform = process.platform, home = os.homedir()) {
+  const fallback = journalDirectory(env, platform, home)
+  let text
+  try {
+    text = await readFile(path.join(fallback, FOLDER_FILE), "utf8")
+  } catch (error) {
+    if (error && error.code === "ENOENT") return fallback
+    throw error
+  }
+  const chosen = text.trim()
+  return chosen || fallback
+}
+
+export async function rememberJournalFolder(directory, env = process.env, platform = process.platform, home = os.homedir()) {
+  const fallback = journalDirectory(env, platform, home)
+  const file = path.join(fallback, FOLDER_FILE)
+  await mkdir(fallback, { recursive: true })
+  const chosen = typeof directory === "string" ? directory.trim() : ""
+  if (!chosen || chosen === fallback) {
+    await rm(file, { force: true })
+    return fallback
+  }
+  await writeFile(file, chosen, "utf8")
+  return chosen
 }
 
 export async function openJournal(directory, options = {}) {

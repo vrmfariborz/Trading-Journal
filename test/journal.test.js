@@ -119,6 +119,84 @@ test("the journal file stays in this machine's folder", () => {
   )
 })
 
+test("no chosen folder keeps the default, and a chosen folder is used next time", async () => {
+  const { journalFolder, rememberJournalFolder } = await import("../src/journal.js")
+  const root = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const fallback = join(root, "default")
+  const chosen = join(root, "chosen")
+  const env = { JOURNAL_DIR: fallback }
+  try {
+    assert.equal(await journalFolder(env), fallback)
+
+    await mkdir(fallback)
+    await writeFile(join(fallback, "folder.txt"), " \n", "utf8")
+    assert.equal(await journalFolder(env), fallback)
+
+    assert.equal(await rememberJournalFolder(chosen, env), chosen)
+    assert.equal(await journalFolder(env), chosen)
+    assert.equal((await readFile(join(fallback, "folder.txt"), "utf8")).trim(), chosen)
+    await assert.rejects(readFile(join(chosen, "journal.sqlite")), { code: "ENOENT" })
+
+    await writeFile(join(fallback, "folder.txt"), `${chosen}\n`, "utf8")
+    assert.equal(await journalFolder(env), chosen)
+
+    assert.equal(await rememberJournalFolder(fallback, env), fallback)
+    assert.equal(await journalFolder(env), fallback)
+    await assert.rejects(readFile(join(fallback, "folder.txt")), { code: "ENOENT" })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("a chosen folder opens the journal already there and leaves the default file", async () => {
+  const { journalFolder, rememberJournalFolder } = await import("../src/journal.js")
+  const root = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const fallback = join(root, "default")
+  const chosen = join(root, "chosen")
+  const env = { JOURNAL_DIR: fallback }
+  let original
+  let other
+  let opened
+  let still
+  try {
+    original = await openJournal(fallback)
+    const kept = await original.saveTrade(aTrade({ pair: "EURUSD" }))
+    await original.close()
+    original = null
+
+    other = await openJournal(chosen, addedAt)
+    const there = await other.saveTrade(aTrade({ pair: "USDJPY" }))
+    const pictured = await other.setTradePicture(there.id, png("chosen-folder"))
+    await other.close()
+    other = null
+
+    await rememberJournalFolder(chosen, env)
+    opened = await openJournal(await journalFolder(env))
+    const trades = await opened.listTrades()
+    assert.equal(trades.length, 1)
+    assert.equal(trades[0].id, there.id)
+    assert.equal(trades[0].pair, "USDJPY")
+    assert.equal(trades[0].picture, pictured.picture)
+    assert.equal(opened.picturePath(pictured.picture), join(chosen, "screenshots", pictured.picture))
+    await opened.close()
+    opened = null
+
+    still = await openJournal(fallback)
+    const left = await still.listTrades()
+    assert.equal(left.length, 1)
+    assert.equal(left[0].id, kept.id)
+    assert.equal(left[0].pair, "EURUSD")
+    await still.close()
+    still = null
+  } finally {
+    if (original) await original.close()
+    if (other) await other.close()
+    if (opened) await opened.close()
+    if (still) await still.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("a closed journal can be closed again and its folder removed", async () => {
   const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
   const journal = await openJournal(directory)
@@ -1135,6 +1213,13 @@ test("the trade form can add, open, and remove one picture without drawing it", 
   assert.equal(screen.includes("file.name"), false)
   assert.equal(detailSource.includes("Open picture"), false)
   assert.equal(detailSource.includes('createElement("img")'), false)
+  const itemAt = screen.indexOf("function historyItem")
+  const itemSource = screen.slice(itemAt, screen.indexOf("function showHistoryNumbers"))
+  assert.match(itemSource, /Open picture/)
+  assert.match(itemSource, /if \(trade\.picture\)/)
+  assert.match(itemSource, /openPicture/)
+  assert.match(itemSource, /The picture is missing\./)
+  assert.equal(itemSource.includes('createElement("img")'), false)
   assert.match(main, /shell\.openPath/)
   assert.match(main, /readImage/)
   assert.match(bridge, /openPicture/)
@@ -1142,4 +1227,23 @@ test("the trade form can add, open, and remove one picture without drawing it", 
   assert.match(bridge, /pastePicture/)
   assert.equal(page.includes("<img"), false)
   assert.match(page, /<button type="button" id="tab-day" class="current">Journal<\/button>/)
+})
+
+test("settings can choose a folder and the next launch uses it", async () => {
+  const page = await readFile(new URL("../src/index.html", import.meta.url), "utf8")
+  const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
+  const main = await readFile(new URL("../src/main.js", import.meta.url), "utf8")
+  const bridge = await readFile(new URL("../src/preload.cjs", import.meta.url), "utf8")
+  const header = page.slice(page.indexOf("<header>"), page.indexOf("</header>"))
+
+  assert.match(header, /<button type="button" id="settings">Settings<\/button>/)
+  assert.match(screen, /chooseFolder/)
+  assert.match(screen, /getElementById\("settings"\)/)
+  assert.match(bridge, /chooseFolder/)
+  assert.match(main, /showOpenDialog/)
+  assert.match(main, /openDirectory/)
+  assert.match(main, /journalFolder\(/)
+  assert.match(main, /rememberJournalFolder\(/)
+  assert.equal(main.includes("copyFile"), false)
+  assert.equal(main.includes("rename("), false)
 })
