@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } from "electron"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { JournalError, journalFolder, openJournal, rememberJournalFolder } from "./journal.js"
+import { JournalError, darkMode, journalFolder, openJournal, rememberDarkMode, rememberJournalFolder } from "./journal.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -12,6 +12,11 @@ if (!gotLock) {
   let win
   let journal
   let folder
+  let dark = false
+
+  function pageColor() {
+    return dark ? "#1c1915" : "#f6f3ee"
+  }
 
   function fail(error) {
     console.error(error)
@@ -62,6 +67,12 @@ if (!gotLock) {
     return folder
   }
 
+  async function useDark(on) {
+    dark = await rememberDarkMode(on === true)
+    if (win) win.setBackgroundColor(pageColor())
+    return dark
+  }
+
   function register() {
     const ownWindow = (event) => event.sender === win.webContents
 
@@ -100,6 +111,7 @@ if (!gotLock) {
     on("journal:savedAt", () => folder)
     on("journal:chooseFolder", () => pickFolder())
     on("journal:useFolder", (next) => useFolder(next))
+    on("journal:setDark", (on) => useDark(on))
   }
 
   function createWindow() {
@@ -109,7 +121,7 @@ if (!gotLock) {
       minWidth: 640,
       minHeight: 560,
       show: false,
-      backgroundColor: "#f6f3ee",
+      backgroundColor: pageColor(),
       autoHideMenuBar: true,
       title: "Trading Journal",
       webPreferences: {
@@ -126,7 +138,7 @@ if (!gotLock) {
       if (url !== win.webContents.getURL()) event.preventDefault()
     })
 
-    return win.loadFile(path.join(__dirname, "index.html"))
+    return win.loadFile(path.join(__dirname, "index.html"), { query: { dark: dark ? "on" : "off" } })
   }
 
   app.on("second-instance", () => {
@@ -142,6 +154,7 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
     try {
+      dark = await darkMode()
       folder = await journalFolder()
       journal = await openJournal(folder)
       register()

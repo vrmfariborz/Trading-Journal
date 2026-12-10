@@ -9,6 +9,29 @@
   --win: #2f6b45;
   --loss: #8c3a32;
   --even: #8a8175;
+  --field: #fff;
+  --on-accent: #f6f3ee;
+  --current: #e7efe4;
+}
+
+html {
+  background: var(--paper);
+}
+
+html.dark {
+  color-scheme: dark;
+  --ink: #f3efe8;
+  --muted: #b7aea3;
+  --paper: #1c1915;
+  --card: #2a261f;
+  --line: #4a433a;
+  --accent: #d5e3d4;
+  --win: #8fcea6;
+  --loss: #f0aaa3;
+  --even: #b7aea3;
+  --field: #16130f;
+  --on-accent: #1c1915;
+  --current: #3a463b;
 }
 
 * {
@@ -213,7 +236,7 @@ textarea {
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--field);
 }
 
 textarea {
@@ -226,14 +249,14 @@ button {
   padding: 0.35rem 0.8rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--field);
   cursor: pointer;
 }
 
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #f6f3ee;
+  color: var(--on-accent);
 }
 
 button.danger {
@@ -242,7 +265,7 @@ button.danger {
 
 button.current {
   border-color: var(--accent);
-  background: #e7efe4;
+  background: var(--current);
 }
 
 button:focus-visible,
@@ -256,4 +279,37 @@ textarea:focus-visible {
 footer {
   margin-top: 2rem;
   font-size: 0.85rem;
+}
+
+#settings-modal {
+  width: min(32rem, calc(100vw - 2rem));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 1rem 1.1rem;
+}
+
+#settings-modal::backdrop {
+  background: rgba(28, 25, 21, 0.45);
+}
+
+#settings-modal p {
+  margin: 0.35rem 0;
+}
+
+#settings-folder {
+  margin-top: 0;
+  word-break: break-word;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+}
+
+.switch input {
+  width: auto;
 }

@@ -8,6 +8,7 @@ import { DIRECTIONS, FEELINGS, PLANS, RESULTS } from "./words.js"
 const JSON_NAME = "journal.json"
 const DATABASE_NAME = "journal.sqlite"
 const FOLDER_FILE = "folder.txt"
+const DARK_FILE = "dark.txt"
 const SCREENSHOTS = "screenshots"
 const PICTURE_NAME = /^\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.(png|jpg)$/
 const IMPORTED_KEY = "json_imported"
@@ -536,6 +537,30 @@ export async function rememberJournalFolder(directory, env = process.env, platfo
   }
   await writeFile(file, chosen, "utf8")
   return chosen
+}
+
+export async function darkMode(env = process.env, platform = process.platform, home = os.homedir()) {
+  const fallback = journalDirectory(env, platform, home)
+  let text
+  try {
+    text = await readFile(path.join(fallback, DARK_FILE), "utf8")
+  } catch (error) {
+    if (error && error.code === "ENOENT") return false
+    throw error
+  }
+  return text.trim() === "on"
+}
+
+export async function rememberDarkMode(on, env = process.env, platform = process.platform, home = os.homedir()) {
+  const fallback = journalDirectory(env, platform, home)
+  const file = path.join(fallback, DARK_FILE)
+  await mkdir(fallback, { recursive: true })
+  if (on !== true) {
+    await rm(file, { force: true })
+    return false
+  }
+  await writeFile(file, "on", "utf8")
+  return true
 }
 
 export async function openJournal(directory, options = {}) {
