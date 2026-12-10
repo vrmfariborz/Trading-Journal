@@ -27,3 +27,25 @@ export function historyTrades(trades, criteria = {}) {
   }
   return matched
 }
+
+export function historyNumbers(trades) {
+  let wins = 0
+  let losses = 0
+  let breakEven = 0
+  let followed = 0
+  for (const trade of trades) {
+    if (trade.result === "win") wins += 1
+    else if (trade.result === "loss") losses += 1
+    else if (trade.result === "break even") breakEven += 1
+    if (trade.plan === "followed") followed += 1
+  }
+  const count = trades.length
+  const decided = wins + losses
+  const rate = decided === 0 ? "—" : `${wins} of ${decided}`
+  const share = count === 0 ? "—" : `${followed} of ${count}`
+  return {
+    count: count === 1 ? "1 trade" : `${count} trades`,
+    win: `Win rate ${rate} · Break even ${breakEven}`,
+    plan: `Plan followed ${share}`,
+  }
+}

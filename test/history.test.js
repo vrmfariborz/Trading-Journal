@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { historyTrades } from "../src/history.js"
+import { historyNumbers, historyTrades } from "../src/history.js"
 import { openJournal } from "../src/journal.js"
 
 async function withJournal(fn) {
@@ -251,5 +251,97 @@ test("history search and filters apply together", async () => {
       historyTrades(trades, { search: "FOMO", plan: "all", feeling: "calm" }).map((trade) => trade.pair),
       ["AUDUSD"],
     )
+  })
+})
+
+test("history numbers leave break even out of the win rate", () => {
+  assert.deepEqual(
+    historyNumbers([
+      aTrade({ result: "break even", plan: "followed" }),
+      aTrade({ result: "break even", plan: "broke", planSentence: "I added." }),
+    ]),
+    {
+      count: "2 trades",
+      win: "Win rate — · Break even 2",
+      plan: "Plan followed 1 of 2",
+    },
+  )
+})
+
+test("history numbers on an empty list do not invent a rate", () => {
+  assert.deepEqual(historyNumbers([]), {
+    count: "0 trades",
+    win: "Win rate — · Break even 0",
+    plan: "Plan followed —",
+  })
+})
+
+test("history numbers name a single listed trade", () => {
+  assert.deepEqual(
+    historyNumbers([aTrade({ result: "loss", plan: "broke", planSentence: "I added." })]),
+    {
+      count: "1 trade",
+      win: "Win rate 0 of 1 · Break even 0",
+      plan: "Plan followed 0 of 1",
+    },
+  )
+})
+
+test("history numbers follow the search and the plan and feeling filters", () => {
+  const stored = [
+    aTrade({ pair: "EURUSD", result: "win", plan: "followed", feeling: "calm", feelingNote: "Waited for the level." }),
+    aTrade({ pair: "USDJPY", result: "loss", plan: "broke", feeling: "calm", feelingNote: "Waited for the level.", planSentence: "I added." }),
+    aTrade({ pair: "GBPUSD", result: "break even", plan: "followed", feeling: "anxious", feelingNote: "Waited for the level." }),
+  ]
+  assert.deepEqual(historyNumbers(historyTrades(stored, { search: "", plan: "all", feeling: "all" })), {
+    count: "3 trades",
+    win: "Win rate 1 of 2 · Break even 1",
+    plan: "Plan followed 2 of 3",
+  })
+  assert.deepEqual(historyNumbers(historyTrades(stored, { plan: "followed" })), {
+    count: "2 trades",
+    win: "Win rate 1 of 1 · Break even 1",
+    plan: "Plan followed 2 of 2",
+  })
+  assert.deepEqual(historyNumbers(historyTrades(stored, { feeling: "anxious" })), {
+    count: "1 trade",
+    win: "Win rate — · Break even 1",
+    plan: "Plan followed 1 of 1",
+  })
+  assert.deepEqual(historyNumbers(historyTrades(stored, { search: "added" })), {
+    count: "1 trade",
+    win: "Win rate 0 of 1 · Break even 0",
+    plan: "Plan followed 0 of 1",
+  })
+  assert.deepEqual(
+    historyNumbers(historyTrades(stored, { search: "level", plan: "broke", feeling: "calm" })),
+    {
+      count: "1 trade",
+      win: "Win rate 0 of 1 · Break even 0",
+      plan: "Plan followed 0 of 1",
+    },
+  )
+  assert.deepEqual(
+    historyNumbers(historyTrades(stored, { search: "added", plan: "followed", feeling: "anxious" })),
+    {
+      count: "0 trades",
+      win: "Win rate — · Break even 0",
+      plan: "Plan followed —",
+    },
+  )
+})
+
+test("history numbers count the listed trades, the win rate, and the plan share", () => {
+  const listed = [
+    aTrade({ result: "win", plan: "followed" }),
+    aTrade({ result: "win", plan: "broke", planSentence: "I added." }),
+    aTrade({ result: "loss", plan: "followed" }),
+    aTrade({ result: "break even", plan: "broke", planSentence: "I added." }),
+    aTrade({ result: "break even", plan: "followed" }),
+  ]
+  assert.deepEqual(historyNumbers(listed), {
+    count: "5 trades",
+    win: "Win rate 2 of 3 · Break even 2",
+    plan: "Plan followed 3 of 5",
   })
 })
