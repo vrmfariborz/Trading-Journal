@@ -37,4 +37,4 @@ On Windows, `start-journal.bat` does those same steps.
 
 ## Publish a Windows build
 
-Set `version` in `package.json` to the release you want, commit that, and push a matching tag such as `v1.0.0`. The workflow `.github/workflows/windows-portable.yml` runs on Windows x64, builds `TradingJournal-1.0.0-win-x64.zip`, and attaches that zip to the GitHub Release for the tag. The same workflow also builds the zip on a pull request and uploads it as a workflow artifact, without publishing a release.
+A merge to `main` publishes the next patch release. The workflow `.github/workflows/windows-portable.yml` runs on Windows x64, builds `TradingJournal-<version>-win-x64.zip`, tags the next patch (`v1.0.1`, then `v1.0.2`), and attaches that zip to a GitHub Release marked Latest. The published `v1.0.0` zip stays as it is. A merge does not create a minor version such as `v1.1.0`. The same workflow builds the zip on a pull request and uploads it as a workflow artifact, without publishing a release.
