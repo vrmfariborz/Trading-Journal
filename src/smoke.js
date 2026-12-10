@@ -75,8 +75,8 @@ const browseHistory = `
   document.querySelector("#tab-history").click()
   await window.__journalSmoke.waitFor("EURUSD · Long · Win · Calm · Followed")
   await window.__journalSmoke.waitFor("1 trade")
-  await window.__journalSmoke.waitFor("Win rate 1 of 1 · Break even 0")
-  await window.__journalSmoke.waitFor("Plan followed 1 of 1")
+  await window.__journalSmoke.waitFor("Win rate 100% · Break even 0")
+  await window.__journalSmoke.waitFor("Plan followed 100%")
   if (document.body.innerText.includes("Held a loser too long.")) {
     throw new Error("The diary is on the history tab")
   }
@@ -100,7 +100,7 @@ const browseHistory = `
   plan.dispatchEvent(new Event("change"))
   if (document.body.innerText.includes("EURUSD")) throw new Error("Plan filter kept a followed trade")
   if (!document.body.innerText.includes("0 trades")) throw new Error("History counted a trade the plan filter hid")
-  if (document.body.innerText.includes("Win rate 1 of 1")) throw new Error("The win rate ignored the plan filter")
+  if (document.body.innerText.includes("Win rate 100%")) throw new Error("The win rate ignored the plan filter")
   plan.value = "all"
   plan.dispatchEvent(new Event("change"))
   const feeling = document.querySelector("#history-feeling")
