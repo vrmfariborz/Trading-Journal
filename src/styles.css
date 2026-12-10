@@ -100,7 +100,7 @@ h2 {
 }
 
 #day-screen-rest h2,
-#history-screen > h2 {
+.history-bar h2 {
   margin: 0 0 0.7rem;
   color: var(--muted);
   font-size: 0.78rem;
@@ -154,6 +154,22 @@ h3 {
 
 .day-bar input {
   width: 11.5rem;
+}
+
+.history-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.7rem;
+}
+
+.history-bar h2 {
+  margin: 0;
+}
+
+#history-export {
+  flex: none;
 }
 
 .history-filters {
@@ -485,6 +501,46 @@ footer {
   padding-top: 0.85rem;
   border-top: 1px solid var(--line);
   font-size: 0.82rem;
+}
+
+#export-modal {
+  width: min(22rem, calc(100vw - 2rem));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 1.25rem 1.3rem 1.15rem;
+  box-shadow: var(--shadow);
+}
+
+#export-modal::backdrop {
+  background: rgba(28, 25, 21, 0.48);
+}
+
+#export-title {
+  margin: 0 0 0.9rem;
+  color: var(--ink);
+  font-size: 1.25rem;
+  letter-spacing: -0.03em;
+  text-transform: none;
+  font-weight: 600;
+}
+
+#export-note {
+  min-height: 0;
+  margin: 0;
+  color: var(--loss);
+}
+
+#export-note:not(:empty) {
+  margin: 0.15rem 0 0.35rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--loss) 12%, var(--card));
+}
+
+#export-close {
+  background: transparent;
 }
 
 #settings-modal {

@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { DIRECTIONS, FEELINGS, PLANS, RESULTS } from "./words.js"
+import { workbook } from "./sheet.js"
+import { DIRECTIONS, FEELINGS, LABELS, PLANS, RESULTS } from "./words.js"
 
 const JSON_NAME = "journal.json"
 const DATABASE_NAME = "journal.sqlite"
@@ -12,6 +13,17 @@ const DARK_FILE = "dark.txt"
 const SCREENSHOTS = "screenshots"
 const PICTURE_NAME = /^\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.(png|jpg)$/
 const IMPORTED_KEY = "json_imported"
+const EXPORT_HEADERS = [
+  "Day",
+  "Pair",
+  "Direction",
+  "Risk percent",
+  "Result",
+  "Feeling",
+  "Feeling note",
+  "Plan",
+  "Plan sentence",
+]
 const FEELING_SET = new Set(FEELINGS)
 const RESULT_SET = new Set(RESULTS)
 const DIRECTION_SET = new Set(DIRECTIONS)
@@ -56,6 +68,26 @@ function planWord(value) {
   if (value === 0) return "broke"
   if (value === "followed" || value === "broke") return value
   throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function screenWord(value) {
+  const label = LABELS[value]
+  if (!label) throw new JournalError("The journal file on this machine could not be read.")
+  return label
+}
+
+function exportLine(trade) {
+  return [
+    trade.day,
+    trade.pair,
+    screenWord(trade.direction),
+    trade.riskPercent,
+    screenWord(trade.result),
+    screenWord(trade.feeling),
+    trade.feelingNote,
+    screenWord(trade.plan),
+    trade.planSentence,
+  ]
 }
 
 function markNumbers(trade) {
@@ -863,6 +895,25 @@ function journalApi(db, statements, directory, now) {
     async listTrades(day) {
       const rows = day === undefined ? statements.listTrades.all() : statements.listTradesByDay.all(day)
       return rows.map((row) => asTrade(row))
+    },
+
+    async exportTrades(from, to) {
+      const start = requireDay(from)
+      const end = requireDay(to)
+      if (start > end) throw new JournalError("From is after To.")
+      const stored = statements.listTrades.all().map((row) => asTrade(row))
+      const chosen = []
+      for (let index = stored.length - 1; index >= 0; index -= 1) {
+        const trade = stored[index]
+        if (trade.day < start || trade.day > end) continue
+        chosen.push(trade)
+      }
+      chosen.sort((left, right) => (left.day < right.day ? 1 : left.day > right.day ? -1 : 0))
+      if (chosen.length === 0) throw new JournalError("No trades in that range.")
+      return {
+        name: `TradingJournal-${start}-to-${end}.xlsx`,
+        bytes: workbook([EXPORT_HEADERS, ...chosen.map(exportLine)]),
+      }
     },
 
     close() {

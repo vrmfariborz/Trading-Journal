@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises"
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } from "electron"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -108,6 +109,21 @@ if (!gotLock) {
     on("journal:deleteDiary", (day) => journal.deleteDiary(day))
     on("journal:getDiary", (day) => journal.getDiary(day))
     on("journal:listDays", () => journal.listDays())
+    on("journal:exportTrades", async (payload) => {
+      const file = await journal.exportTrades(payload && payload.from, payload && payload.to)
+      const picked = await dialog.showSaveDialog(win, {
+        title: "Export trades",
+        defaultPath: path.join(folder, file.name),
+        filters: [{ name: "Excel", extensions: ["xlsx"] }],
+      })
+      if (picked.canceled || !picked.filePath) return null
+      try {
+        await writeFile(picked.filePath, file.bytes)
+      } catch {
+        throw new JournalError("That file could not be written.")
+      }
+      return picked.filePath
+    })
     on("journal:savedAt", () => folder)
     on("journal:chooseFolder", () => pickFolder())
     on("journal:useFolder", (next) => useFolder(next))

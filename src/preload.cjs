@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld("journalApi", {
   deleteDiary: (day) => call("journal:deleteDiary", day),
   getDiary: (day) => call("journal:getDiary", day),
   listDays: () => call("journal:listDays"),
+  exportTrades: (from, to) => call("journal:exportTrades", { from, to }),
   savedAt: () => call("journal:savedAt"),
   chooseFolder: () => call("journal:chooseFolder"),
   useFolder: (directory) => call("journal:useFolder", directory),
