@@ -15,6 +15,55 @@ const RESULT_SET = new Set(RESULTS)
 const DIRECTION_SET = new Set(DIRECTIONS)
 const PLAN_SET = new Set(PLANS)
 
+function directionNumber(value) {
+  if (value === "long" || value === 0) return 0
+  if (value === "short" || value === 1) return 1
+  throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function resultNumber(value) {
+  if (value === "break even" || value === 0) return 0
+  if (value === "win" || value === 1) return 1
+  if (value === "loss" || value === 2) return 2
+  throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function planNumber(value) {
+  if (value === "followed" || value === 1) return 1
+  if (value === "broke" || value === 0) return 0
+  throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function directionWord(value) {
+  if (value === 0) return "long"
+  if (value === 1) return "short"
+  if (value === "long" || value === "short") return value
+  throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function resultWord(value) {
+  if (value === 0) return "break even"
+  if (value === 1) return "win"
+  if (value === 2) return "loss"
+  if (value === "break even" || value === "win" || value === "loss") return value
+  throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function planWord(value) {
+  if (value === 1) return "followed"
+  if (value === 0) return "broke"
+  if (value === "followed" || value === "broke") return value
+  throw new JournalError("The journal file on this machine could not be read.")
+}
+
+function markNumbers(trade) {
+  return {
+    direction: directionNumber(trade.direction),
+    result: resultNumber(trade.result),
+    plan: planNumber(trade.plan),
+  }
+}
+
 function silenceSqliteExperiment() {
   const original = process.emitWarning
   process.emitWarning = function (warning, type, code, ctor) {
@@ -241,6 +290,85 @@ async function readLegacyJournal(file) {
   }
 }
 
+function tradesTable(ifNotExists) {
+  const create = ifNotExists ? "CREATE TABLE IF NOT EXISTS" : "CREATE TABLE"
+  return `
+    ${create} trades (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      pair TEXT NOT NULL,
+      direction INTEGER NOT NULL,
+      entry TEXT NOT NULL,
+      exit TEXT NOT NULL,
+      riskPercent TEXT NOT NULL,
+      result INTEGER NOT NULL,
+      feeling TEXT NOT NULL,
+      feelingNote TEXT NOT NULL,
+      whatWentWrong TEXT NOT NULL,
+      plan INTEGER NOT NULL,
+      planSentence TEXT NOT NULL,
+      picture TEXT NOT NULL DEFAULT ''
+    )
+  `
+}
+
+function marksNeedNumbers(columns) {
+  return ["direction", "result", "plan"].some((name) => {
+    const column = columns.find((item) => item.name === name)
+    return !column || !String(column.type).toUpperCase().includes("INT")
+  })
+}
+
+function convertStoredMarks(db, columns) {
+  const picture = columns.some((column) => column.name === "picture") ? "picture" : "''"
+  const rows = db.prepare(`
+    SELECT rowid, id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence, ${picture} AS picture
+    FROM trades
+    ORDER BY rowid
+  `).all()
+  const converted = rows.map((row) => ({
+    ...row,
+    direction: directionNumber(row.direction),
+    result: resultNumber(row.result),
+    plan: planNumber(row.plan),
+    picture: row.picture || "",
+  }))
+  db.exec("BEGIN IMMEDIATE")
+  try {
+    db.exec("ALTER TABLE trades RENAME TO trades_words")
+    db.exec(tradesTable(false))
+    const insert = db.prepare(`
+      INSERT INTO trades (
+        rowid, id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence, picture
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    for (const row of converted) {
+      insert.run(
+        row.rowid,
+        row.id,
+        row.day,
+        row.pair,
+        row.direction,
+        row.entry,
+        row.exit,
+        row.riskPercent,
+        row.result,
+        row.feeling,
+        row.feelingNote,
+        row.whatWentWrong,
+        row.plan,
+        row.planSentence,
+        row.picture,
+      )
+    }
+    db.exec("DROP TABLE trades_words")
+    db.exec("COMMIT")
+  } catch (error) {
+    rollback(db)
+    throw error
+  }
+}
+
 function openDatabase(file) {
   const db = new DatabaseSync(file)
   try {
@@ -248,26 +376,11 @@ function openDatabase(file) {
     // Each save needs a rollback file in this folder. If the folder cannot take
     // that file, the save fails and the rows already stored stay as they are.
     db.exec("PRAGMA journal_mode = DELETE")
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS trades (
-        id TEXT PRIMARY KEY,
-        day TEXT NOT NULL,
-        pair TEXT NOT NULL,
-        direction TEXT NOT NULL,
-        entry TEXT NOT NULL,
-        exit TEXT NOT NULL,
-        riskPercent TEXT NOT NULL,
-        result TEXT NOT NULL,
-        feeling TEXT NOT NULL,
-        feelingNote TEXT NOT NULL,
-        whatWentWrong TEXT NOT NULL,
-        plan TEXT NOT NULL,
-        planSentence TEXT NOT NULL,
-        picture TEXT NOT NULL DEFAULT ''
-      )
-    `)
+    db.exec(tradesTable(true))
     const columns = db.prepare("PRAGMA table_info(trades)").all()
-    if (!columns.some((column) => column.name === "picture")) {
+    if (marksNeedNumbers(columns)) {
+      convertStoredMarks(db, columns)
+    } else if (!columns.some((column) => column.name === "picture")) {
       db.exec("ALTER TABLE trades ADD COLUMN picture TEXT NOT NULL DEFAULT ''")
     }
     db.exec(`
@@ -350,19 +463,20 @@ function rollback(db) {
 }
 
 function insertTrade(statements, trade) {
+  const marks = markNumbers(trade)
   statements.insertTrade.run(
     trade.id,
     trade.day,
     trade.pair,
-    trade.direction,
+    marks.direction,
     trade.entry,
     trade.exit,
     trade.riskPercent,
-    trade.result,
+    marks.result,
     trade.feeling,
     trade.feelingNote,
     trade.whatWentWrong,
-    trade.plan,
+    marks.plan,
     trade.planSentence,
     trade.picture || "",
   )
@@ -468,7 +582,12 @@ function journalApi(db, statements, directory, now) {
   }
 
   function asTrade(trade) {
-    const copy = copyTrade(trade)
+    const copy = copyTrade({
+      ...trade,
+      direction: directionWord(trade.direction),
+      result: resultWord(trade.result),
+      plan: planWord(trade.plan),
+    })
     copy.pictureMissing = copy.picture !== "" && !existsSync(path.join(shots, copy.picture))
     return copy
   }
@@ -550,18 +669,19 @@ function journalApi(db, statements, directory, now) {
         trade.exit = stored.exit
         trade.whatWentWrong = stored.whatWentWrong
         trade.picture = stored.picture || ""
+        const marks = markNumbers(trade)
         statements.updateTrade.run(
           trade.day,
           trade.pair,
-          trade.direction,
+          marks.direction,
           trade.entry,
           trade.exit,
           trade.riskPercent,
-          trade.result,
+          marks.result,
           trade.feeling,
           trade.feelingNote,
           trade.whatWentWrong,
-          trade.plan,
+          marks.plan,
           trade.planSentence,
           id,
         )
