@@ -41,7 +41,7 @@ test("the portable download is one Windows x64 zip", () => {
 })
 
 test("a merge to main publishes the next patch, and a version tag still attaches the zip", async () => {
-  const workflow = await readFile(new URL("../.github/workflows/windows-portable.yml", import.meta.url), "utf8")
+  const workflow = (await readFile(new URL("../.github/workflows/windows-portable.yml", import.meta.url), "utf8")).replaceAll("\r\n", "\n")
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"))
   assert.match(workflow, /windows-latest/)
   assert.match(workflow, /pull_request:/)
