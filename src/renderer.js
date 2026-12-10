@@ -16,6 +16,8 @@ let allTrades = []
 let diary = null
 let diaryEditing = false
 let tradeEditing = null
+let heldPicture = ""
+let pictureTask = Promise.resolve()
 let tab = "day"
 let historySearch = ""
 let historyPlan = "all"
@@ -149,13 +151,44 @@ async function refresh() {
   render()
 }
 
-function openDiary() {
+function trackPicture(work) {
+  const run = pictureTask.then(work, work)
+  pictureTask = run.then(
+    () => {},
+    () => {},
+  )
+  return run
+}
+
+function releaseHeldPicture() {
+  const run = pictureTask.then(() => {
+    const name = heldPicture
+    heldPicture = ""
+    if (!name) return
+    return api.discardPicture(name)
+  })
+  pictureTask = run.then(
+    () => {},
+    () => {},
+  )
+  return run.catch((error) => setStatus(error.message))
+}
+
+function closeTradeForm() {
+  if (savingTrade) return
+  const wasNew = tradeEditing === "new"
   tradeEditing = null
+  if (wasNew) releaseHeldPicture()
+}
+
+function openDiary() {
+  closeTradeForm()
   diaryEditing = true
   render()
 }
 
 function openTrade(id) {
+  if (tradeEditing === "new" && id !== "new") releaseHeldPicture()
   diaryEditing = false
   tradeEditing = id
   render()
@@ -187,9 +220,13 @@ async function saveTrade() {
   savingTrade = true
   setStatus("")
   try {
+    await pictureTask
     const input = tradeFields()
-    if (tradeEditing === "new") await api.saveTrade(input)
-    else await api.updateTrade(tradeEditing, input)
+    if (tradeEditing === "new") {
+      if (heldPicture) input.picture = heldPicture
+      await api.saveTrade(input)
+      heldPicture = ""
+    } else await api.updateTrade(tradeEditing, input)
     day = input.day
     document.getElementById("day").value = day
     tradeEditing = null
@@ -289,8 +326,34 @@ function renderDiary() {
 }
 
 function tradeForm(trade) {
+  const picture = tradeEditing === "new" ? heldPicture : trade && trade.picture
+  const missing = tradeEditing === "new" ? false : Boolean(trade && trade.pictureMissing)
+  const saveTradeButton = button("Save trade", "primary", () => {
+    if (savingTrade) return
+    saveTradeButton.disabled = true
+    saveTrade()
+  })
+  saveTradeButton.id = "save-trade"
+  const cancelTrade = button("Cancel", "", () => {
+    closeTradeForm()
+    render()
+  })
+  cancelTrade.id = "cancel-trade"
   const form = document.createElement("div")
   form.className = "form"
+  form.addEventListener("paste", (event) => {
+    const items = event.clipboardData && event.clipboardData.items
+    if (!items) return
+    for (const item of items) {
+      if (item.kind === "file" && typeof item.type === "string" && item.type.startsWith("image/")) {
+        const chosen = item.getAsFile()
+        if (!chosen) return
+        event.preventDefault()
+        takePicture(chosen)
+        return
+      }
+    }
+  })
   form.append(
     field("Day", dateControl("trade-day", trade ? trade.day : day)),
     field("Pair", textControl("input", "pair", trade && trade.pair, "EURUSD")),
@@ -301,21 +364,142 @@ function tradeForm(trade) {
     field("Feeling note", textControl("textarea", "feeling-note", trade && trade.feelingNote, "")),
     field("Followed or broke", selectControl("plan", PLAN_OPTIONS, trade && trade.plan)),
     field("Sentence", textControl("textarea", "plan-sentence", trade && trade.planSentence, "What you followed or broke")),
-    actions([
-      button("Save trade", "primary", () => {
-        if (savingTrade) return
-        document.getElementById("save-trade").disabled = true
-        saveTrade()
-      }),
-      button("Cancel", "", () => {
-        tradeEditing = null
-        render()
-      }),
-    ]),
+    pictureField(picture, missing),
+    actions([saveTradeButton, cancelTrade]),
   )
-  form.querySelector(".primary").id = "save-trade"
-  form.querySelector(".row button:last-child").id = "cancel-trade"
   return form
+}
+
+function pictureField(picture, missing) {
+  const wrap = document.createElement("div")
+  wrap.className = "field"
+  wrap.id = "picture-field"
+  const label = document.createElement("label")
+  label.htmlFor = "picture-file"
+  label.textContent = "Picture"
+  const file = document.createElement("input")
+  file.id = "picture-file"
+  file.className = "picture-file"
+  file.type = "file"
+  file.accept = "image/png,image/jpeg,.png,.jpg,.jpeg"
+  file.addEventListener("change", () => {
+    const chosen = file.files && file.files[0]
+    file.value = ""
+    if (chosen) takePicture(chosen)
+  })
+  const choose = button("Choose picture", "", () => file.click())
+  choose.id = "choose-picture"
+  const paste = button("Paste picture", "", () => pastePicture())
+  paste.id = "paste-picture"
+  const row = actions([choose, paste])
+  wrap.append(label, file, row)
+  if (picture && missing) wrap.append(paragraph("hint", "The picture is missing."))
+  if (picture) {
+    const open = button("Open picture", "", () => openCurrentPicture())
+    open.id = "open-picture"
+    const remove = button("Remove picture", "", () => clearPicture())
+    remove.id = "remove-picture"
+    row.append(open, remove)
+  }
+  return wrap
+}
+
+function rememberTrade(updated) {
+  trades = trades.map((trade) => (trade.id === updated.id ? updated : trade))
+  allTrades = allTrades.map((trade) => (trade.id === updated.id ? updated : trade))
+}
+
+function replacePictureField(picture, missing) {
+  const current = document.getElementById("picture-field")
+  if (!current) return
+  current.replaceWith(pictureField(picture || "", Boolean(missing)))
+}
+
+function takePicture(file) {
+  if (savingTrade) return
+  const editing = tradeEditing
+  return trackPicture(async () => {
+    setStatus("")
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (editing === "new") {
+      if (tradeEditing !== "new") return
+      const held = await api.keepPicture(bytes, heldPicture)
+      if (tradeEditing !== "new") {
+        await api.discardPicture(held.picture)
+        return
+      }
+      heldPicture = held.picture
+      replacePictureField(held.picture, false)
+      return
+    }
+    if (tradeEditing !== editing) return
+    const updated = await api.setTradePicture(editing, bytes)
+    rememberTrade(updated)
+    replacePictureField(updated.picture, updated.pictureMissing)
+  }).catch((error) => setStatus(error.message))
+}
+
+function pastePicture() {
+  if (savingTrade) return
+  const editing = tradeEditing
+  return trackPicture(async () => {
+    setStatus("")
+    if (editing === "new") {
+      if (tradeEditing !== "new") return
+      const held = await api.pastePicture({ previous: heldPicture })
+      if (tradeEditing !== "new") {
+        await api.discardPicture(held.picture)
+        return
+      }
+      heldPicture = held.picture
+      replacePictureField(held.picture, false)
+      return
+    }
+    if (tradeEditing !== editing) return
+    const updated = await api.pastePicture({ id: editing })
+    rememberTrade(updated)
+    replacePictureField(updated.picture, updated.pictureMissing)
+  }).catch((error) => setStatus(error.message))
+}
+
+function clearPicture() {
+  if (savingTrade) return
+  const editing = tradeEditing
+  return trackPicture(async () => {
+    setStatus("")
+    if (editing === "new") {
+      const name = heldPicture
+      heldPicture = ""
+      if (name) await api.discardPicture(name)
+      if (tradeEditing === "new") replacePictureField("", false)
+      return
+    }
+    const updated = await api.removePicture(editing)
+    rememberTrade(updated)
+    if (tradeEditing === editing) replacePictureField("", false)
+  }).catch((error) => setStatus(error.message))
+}
+
+async function openCurrentPicture() {
+  const trade = trades.find((item) => item.id === tradeEditing) || allTrades.find((item) => item.id === tradeEditing)
+  const name = tradeEditing === "new" ? heldPicture : trade && trade.picture
+  if (!name) {
+    setStatus("The picture is missing.")
+    return
+  }
+  setStatus("")
+  try {
+    await api.openPicture(name)
+  } catch (error) {
+    setStatus(error.message)
+    if (error.message !== "The picture is missing.") return
+    if (tradeEditing === "new") {
+      replacePictureField(name, true)
+      return
+    }
+    if (trade) rememberTrade({ ...trade, picture: name, pictureMissing: true })
+    replacePictureField(name, true)
+  }
 }
 
 function resultClass(result) {
@@ -447,7 +631,7 @@ function renderDays() {
       day = savedDay
       document.getElementById("day").value = savedDay
       diaryEditing = false
-      tradeEditing = null
+      closeTradeForm()
       setStatus("")
       refresh()
     })
@@ -478,7 +662,7 @@ function render() {
 function showDay() {
   if (tab === "day") return
   tab = "day"
-  tradeEditing = null
+  closeTradeForm()
   diaryEditing = false
   setStatus("")
   render()
@@ -488,7 +672,7 @@ function showDay() {
 function showHistory() {
   if (tab === "history") return
   tab = "history"
-  tradeEditing = null
+  closeTradeForm()
   diaryEditing = false
   setStatus("")
   render()
@@ -540,7 +724,7 @@ function start() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dayInput.value)) return
     day = dayInput.value
     diaryEditing = false
-    tradeEditing = null
+    closeTradeForm()
     setStatus("")
     refresh()
   })

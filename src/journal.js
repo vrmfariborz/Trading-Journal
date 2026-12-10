@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { access, mkdir, readFile, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -6,6 +7,8 @@ import { DIRECTIONS, FEELINGS, PLANS, RESULTS } from "./words.js"
 
 const JSON_NAME = "journal.json"
 const DATABASE_NAME = "journal.sqlite"
+const SCREENSHOTS = "screenshots"
+const PICTURE_NAME = /^\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.(png|jpg)$/
 const IMPORTED_KEY = "json_imported"
 const FEELING_SET = new Set(FEELINGS)
 const RESULT_SET = new Set(RESULTS)
@@ -86,6 +89,36 @@ function requireRisk(value) {
   return text
 }
 
+function pictureFileName(value) {
+  if (value === undefined || value === null || value === "") return ""
+  if (typeof value !== "string" || !PICTURE_NAME.test(value)) {
+    throw new JournalError("Choose a png or jpg picture.")
+  }
+  return value
+}
+
+function pictureExtension(value) {
+  const bytes = Buffer.isBuffer(value) || value instanceof Uint8Array ? value : null
+  if (
+    bytes &&
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "png"
+  }
+  if (bytes && bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "jpg"
+  }
+  throw new JournalError("Choose a png or jpg picture.")
+}
+
 function diaryFrom(input) {
   requireRecord(input)
   return {
@@ -115,6 +148,7 @@ function tradeFrom(input, id) {
     whatWentWrong: optionalText(input.whatWentWrong, "what went wrong"),
     plan: requireChoice(input.plan, PLAN_SET, "followed or broke"),
     planSentence: requireText(input.planSentence, "a sentence for followed or broke"),
+    picture: pictureFileName(input.picture),
   }
 }
 
@@ -228,9 +262,14 @@ function openDatabase(file) {
         feelingNote TEXT NOT NULL,
         whatWentWrong TEXT NOT NULL,
         plan TEXT NOT NULL,
-        planSentence TEXT NOT NULL
+        planSentence TEXT NOT NULL,
+        picture TEXT NOT NULL DEFAULT ''
       )
     `)
+    const columns = db.prepare("PRAGMA table_info(trades)").all()
+    if (!columns.some((column) => column.name === "picture")) {
+      db.exec("ALTER TABLE trades ADD COLUMN picture TEXT NOT NULL DEFAULT ''")
+    }
     db.exec(`
       CREATE TABLE IF NOT EXISTS diaries (
         day TEXT PRIMARY KEY,
@@ -261,27 +300,32 @@ function prepare(db) {
     markImported: db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)"),
     insertTrade: db.prepare(`
       INSERT INTO trades (
-        id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence, picture
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
+    setPicture: db.prepare("UPDATE trades SET picture = ? WHERE id = ?"),
+    pictureOwner: db.prepare("SELECT id FROM trades WHERE picture = ?"),
     updateTrade: db.prepare(`
       UPDATE trades
       SET day = ?, pair = ?, direction = ?, entry = ?, exit = ?, riskPercent = ?, result = ?, feeling = ?, feelingNote = ?, whatWentWrong = ?, plan = ?, planSentence = ?
       WHERE id = ?
     `),
     deleteTrade: db.prepare("DELETE FROM trades WHERE id = ?"),
-    tradeById: db.prepare("SELECT entry, exit, whatWentWrong FROM trades WHERE id = ?"),
+    tradeById: db.prepare(`
+      SELECT id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence, picture
+      FROM trades WHERE id = ?
+    `),
     insertDiary: db.prepare("INSERT INTO diaries (day, feeling, whatWentWrong) VALUES (?, ?, ?)"),
     updateDiary: db.prepare("UPDATE diaries SET day = ?, feeling = ?, whatWentWrong = ? WHERE day = ?"),
     deleteDiary: db.prepare("DELETE FROM diaries WHERE day = ?"),
     diaryByDay: db.prepare("SELECT day, feeling, whatWentWrong FROM diaries WHERE day = ?"),
     listTrades: db.prepare(`
-      SELECT id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence
+      SELECT id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence, picture
       FROM trades
       ORDER BY rowid
     `),
     listTradesByDay: db.prepare(`
-      SELECT id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence
+      SELECT id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence, picture
       FROM trades
       WHERE day = ?
       ORDER BY rowid
@@ -320,6 +364,7 @@ function insertTrade(statements, trade) {
     trade.whatWentWrong,
     trade.plan,
     trade.planSentence,
+    trade.picture || "",
   )
 }
 
@@ -352,7 +397,8 @@ export function journalDirectory(env = process.env, platform = process.platform,
   return paths.join(home, ".local", "share", "trading-journal")
 }
 
-export async function openJournal(directory) {
+export async function openJournal(directory, options = {}) {
+  const now = options && typeof options.now === "function" ? options.now : () => new Date()
   await mkdir(directory, { recursive: true })
   const databaseFile = path.join(directory, DATABASE_NAME)
   const existed = await fileExists(databaseFile)
@@ -368,7 +414,7 @@ export async function openJournal(directory) {
       const stored = existed ? await readLegacyJournal(path.join(directory, JSON_NAME)) : legacy
       importLegacy(db, statements, stored)
     }
-    return journalApi(db, statements)
+    return journalApi(db, statements, directory, now)
   } catch (error) {
     if (db) {
       try {
@@ -388,18 +434,27 @@ export async function openJournal(directory) {
   }
 }
 
-function journalApi(db, statements) {
+function journalApi(db, statements, directory, now) {
+  const shots = path.join(directory, SCREENSHOTS)
   let pending = Promise.resolve()
 
   function write(change) {
     const run = pending.then(() => {
+      const undo = []
       try {
         db.exec("BEGIN IMMEDIATE")
-        const value = change()
+        const value = change(undo)
         db.exec("COMMIT")
         return value
       } catch (error) {
         rollback(db)
+        for (const step of undo) {
+          try {
+            step()
+          } catch {
+            // The save error is the one that matters.
+          }
+        }
         if (error instanceof JournalError) throw error
         console.error(error)
         throw new JournalError("The journal could not be saved on this machine.")
@@ -412,6 +467,58 @@ function journalApi(db, statements) {
     return run
   }
 
+  function asTrade(trade) {
+    const copy = copyTrade(trade)
+    copy.pictureMissing = copy.picture !== "" && !existsSync(path.join(shots, copy.picture))
+    return copy
+  }
+
+  function removePictureFile(name) {
+    if (typeof name !== "string" || !PICTURE_NAME.test(name)) return
+    try {
+      unlinkSync(path.join(shots, name))
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") console.error(error)
+    }
+  }
+
+  function pictureTaken(name) {
+    if (existsSync(path.join(shots, name))) return true
+    return Boolean(statements.pictureOwner.get(name))
+  }
+
+  function freshPictureName(extension) {
+    const when = now()
+    const month = String(when.getMonth() + 1).padStart(2, "0")
+    const date = String(when.getDate()).padStart(2, "0")
+    const hours = String(when.getHours()).padStart(2, "0")
+    const minutes = String(when.getMinutes()).padStart(2, "0")
+    const seconds = String(when.getSeconds()).padStart(2, "0")
+    const stamp = `${when.getFullYear()}-${month}-${date}-${hours}${minutes}${seconds}`
+    let name = `${stamp}.${extension}`
+    let extra = 2
+    while (pictureTaken(name)) {
+      name = `${stamp}-${extra}.${extension}`
+      extra += 1
+    }
+    return name
+  }
+
+  function writePicture(bytes, extension, undo) {
+    const name = freshPictureName(extension)
+    mkdirSync(shots, { recursive: true })
+    const file = path.join(shots, name)
+    undo.push(() => {
+      try {
+        unlinkSync(file)
+      } catch {
+        // The new file is already gone.
+      }
+    })
+    writeFileSync(file, bytes)
+    return name
+  }
+
   return {
     async saveTrade(input) {
       const trade = tradeFrom(input, randomUUID())
@@ -419,9 +526,17 @@ function journalApi(db, statements) {
       trade.exit = ""
       trade.whatWentWrong = ""
       await write(() => {
+        if (trade.picture) {
+          if (!existsSync(path.join(shots, trade.picture))) {
+            throw new JournalError("The picture is missing.")
+          }
+          if (statements.pictureOwner.get(trade.picture)) {
+            throw new JournalError("Choose a png or jpg picture.")
+          }
+        }
         insertTrade(statements, trade)
       })
-      return copyTrade(trade)
+      return asTrade(trade)
     },
 
     async updateTrade(id, input) {
@@ -434,6 +549,7 @@ function journalApi(db, statements) {
         trade.entry = stored.entry
         trade.exit = stored.exit
         trade.whatWentWrong = stored.whatWentWrong
+        trade.picture = stored.picture || ""
         statements.updateTrade.run(
           trade.day,
           trade.pair,
@@ -450,16 +566,77 @@ function journalApi(db, statements) {
           id,
         )
       })
-      return copyTrade(trade)
+      return asTrade(trade)
     },
 
     async deleteTrade(id) {
-      await write(() => {
+      const picture = await write(() => {
+        const stored = statements.tradeById.get(id)
         const info = statements.deleteTrade.run(id)
         if (Number(info.changes) === 0) {
           throw new JournalError("That trade is not in the journal.")
         }
+        return stored && stored.picture ? stored.picture : ""
       })
+      removePictureFile(picture)
+    },
+
+    async keepPicture(bytes, previous) {
+      const extension = pictureExtension(bytes)
+      const previousName = previous === undefined || previous === null || previous === "" ? "" : pictureFileName(previous)
+      const created = await write((undo) => writePicture(bytes, extension, undo))
+      if (previousName && previousName !== created && !statements.pictureOwner.get(previousName)) {
+        removePictureFile(previousName)
+      }
+      return { picture: created, pictureMissing: false }
+    },
+
+    async setTradePicture(id, bytes) {
+      const extension = pictureExtension(bytes)
+      const previous = await write((undo) => {
+        const stored = statements.tradeById.get(id)
+        if (!stored) throw new JournalError("That trade is not in the journal.")
+        const name = writePicture(bytes, extension, undo)
+        statements.setPicture.run(name, id)
+        return stored.picture || ""
+      })
+      if (previous) removePictureFile(previous)
+      return asTrade(statements.tradeById.get(id))
+    },
+
+    async discardPicture(name) {
+      const safe = pictureFileName(name)
+      if (!safe) return
+      await write(() => {
+        if (statements.pictureOwner.get(safe)) {
+          throw new JournalError("That picture is on a trade.")
+        }
+      })
+      removePictureFile(safe)
+    },
+
+    async removePicture(id) {
+      const picture = await write(() => {
+        const stored = statements.tradeById.get(id)
+        if (!stored) throw new JournalError("That trade is not in the journal.")
+        statements.setPicture.run("", id)
+        return stored.picture || ""
+      })
+      removePictureFile(picture)
+      return asTrade(statements.tradeById.get(id))
+    },
+
+    picturePath(name) {
+      let safe = ""
+      try {
+        safe = pictureFileName(name)
+      } catch {
+        throw new JournalError("The picture is missing.")
+      }
+      if (!safe) throw new JournalError("The picture is missing.")
+      const file = path.join(shots, safe)
+      if (!existsSync(file)) throw new JournalError("The picture is missing.")
+      return file
     },
 
     async saveDiary(input) {
@@ -513,7 +690,7 @@ function journalApi(db, statements) {
 
     async listTrades(day) {
       const rows = day === undefined ? statements.listTrades.all() : statements.listTradesByDay.all(day)
-      return rows.map((row) => copyTrade(row))
+      return rows.map((row) => asTrade(row))
     },
 
     close() {

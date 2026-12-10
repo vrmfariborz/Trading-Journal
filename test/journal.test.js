@@ -1,20 +1,33 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { journalDirectory, openJournal } from "../src/journal.js"
 
-async function withJournal(fn) {
+async function withJournal(fn, options) {
   const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
   let journal
   try {
-    journal = await openJournal(directory)
+    journal = await openJournal(directory, options)
     await fn(journal, directory)
   } finally {
     if (journal) await journal.close()
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+const addedAt = { now: () => new Date(2026, 11, 10, 16, 52, 30) }
+
+function png(marker = "UNIQUE-PICTURE-BYTES") {
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from(marker),
+  ])
+}
+
+function jpg() {
+  return Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x11])
 }
 
 function aTrade(overrides = {}) {
@@ -127,6 +140,8 @@ test("a saved trade can be read back", async () => {
       whatWentWrong: "",
       plan: "followed",
       planSentence: "Entered only after the London level held.",
+      picture: "",
+      pictureMissing: false,
     })
   })
 })
@@ -633,4 +648,265 @@ test("a damaged journal file is left as it is", async () => {
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test("a new trade keeps one png named for when it was added", async () => {
+  await withJournal(async (journal, directory) => {
+    const held = await journal.keepPicture(png())
+    const saved = await journal.saveTrade(aTrade({ picture: held.picture, chart: "chart.png" }))
+    assert.equal(held.picture, "2026-12-10-165230.png")
+    assert.equal(saved.picture, "2026-12-10-165230.png")
+    assert.equal(saved.pictureMissing, false)
+    assert.equal("chart" in saved, false)
+    const copied = await readFile(join(directory, "screenshots", saved.picture))
+    assert.equal(copied.includes("UNIQUE-PICTURE-BYTES"), true)
+    const database = await readFile(join(directory, "journal.sqlite"))
+    assert.equal(database.includes("UNIQUE-PICTURE-BYTES"), false)
+    assert.equal(journal.picturePath(saved.picture), join(directory, "screenshots", saved.picture))
+  }, addedAt)
+})
+
+test("a jpg picture is stored as jpg", async () => {
+  await withJournal(async (journal) => {
+    const held = await journal.keepPicture(jpg())
+    assert.equal(held.picture, "2026-12-10-165230.jpg")
+  }, addedAt)
+})
+
+test("a second picture added in the same second gets its own name", async () => {
+  await withJournal(async (journal, directory) => {
+    const first = await journal.keepPicture(png("one"))
+    const second = await journal.keepPicture(png("two"))
+    assert.equal(first.picture, "2026-12-10-165230.png")
+    assert.equal(second.picture, "2026-12-10-165230-2.png")
+    assert.deepEqual((await readdir(join(directory, "screenshots"))).sort(), [
+      "2026-12-10-165230-2.png",
+      "2026-12-10-165230.png",
+    ])
+  }, addedAt)
+})
+
+test("a file that is not a png or jpg is refused", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    await assert.rejects(() => journal.keepPicture(Buffer.from("GIF89a")), /png or jpg/)
+    await assert.rejects(() => journal.setTradePicture(saved.id, Buffer.from("not a picture")), /png or jpg/)
+    assert.equal((await journal.listTrades())[0].picture, "")
+    await assert.rejects(readdir(join(directory, "screenshots")), { code: "ENOENT" })
+  }, addedAt)
+})
+
+test("choosing a new picture replaces the old file", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    const first = await journal.setTradePicture(saved.id, png("first-picture"))
+    const second = await journal.setTradePicture(saved.id, jpg())
+    assert.equal(second.picture, "2026-12-10-165230.jpg")
+    assert.equal((await journal.listTrades())[0].picture, second.picture)
+    await assert.rejects(readFile(join(directory, "screenshots", first.picture)), { code: "ENOENT" })
+    const files = await readdir(join(directory, "screenshots"))
+    assert.deepEqual(files, [second.picture])
+    const held = await journal.keepPicture(png("held-one"))
+    const replaced = await journal.keepPicture(png("held-two"), held.picture)
+    await assert.rejects(readFile(join(directory, "screenshots", held.picture)), { code: "ENOENT" })
+    assert.equal((await readFile(join(directory, "screenshots", replaced.picture))).includes("held-two"), true)
+  }, addedAt)
+})
+
+test("removing the picture deletes the file and keeps the trade", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    const pictured = await journal.setTradePicture(saved.id, png())
+    const kept = await journal.removePicture(saved.id)
+    assert.equal(kept.id, saved.id)
+    assert.equal(kept.pair, "EURUSD")
+    assert.equal(kept.picture, "")
+    assert.equal(kept.pictureMissing, false)
+    await assert.rejects(readFile(join(directory, "screenshots", pictured.picture)), { code: "ENOENT" })
+    assert.equal((await journal.listTrades()).length, 1)
+  }, addedAt)
+})
+
+test("deleting a trade deletes its picture file", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    const pictured = await journal.setTradePicture(saved.id, png())
+    await journal.deleteTrade(saved.id)
+    assert.deepEqual(await journal.listTrades(), [])
+    await assert.rejects(readFile(join(directory, "screenshots", pictured.picture)), { code: "ENOENT" })
+  }, addedAt)
+})
+
+test("editing a trade keeps its picture", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    const pictured = await journal.setTradePicture(saved.id, png())
+    const edited = await journal.updateTrade(saved.id, aTrade({ pair: "USDJPY", picture: "" }))
+    assert.equal(edited.pair, "USDJPY")
+    assert.equal(edited.picture, pictured.picture)
+    assert.equal(edited.pictureMissing, false)
+    assert.equal((await readFile(join(directory, "screenshots", pictured.picture))).includes("UNIQUE-PICTURE-BYTES"), true)
+  }, addedAt)
+})
+
+test("a missing picture is reported and the trade stays", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    const pictured = await journal.setTradePicture(saved.id, png())
+    await rm(join(directory, "screenshots", pictured.picture))
+    const trade = (await journal.listTrades())[0]
+    assert.equal(trade.picture, pictured.picture)
+    assert.equal(trade.pictureMissing, true)
+    assert.throws(() => journal.picturePath(trade.picture), /The picture is missing/)
+    assert.throws(() => journal.picturePath("../journal.sqlite"), /The picture is missing/)
+    await assert.rejects(
+      () => journal.saveTrade(aTrade({ pair: "USDJPY", picture: "2026-12-10-165230.png" })),
+      /The picture is missing/,
+    )
+    assert.deepEqual(
+      (await journal.listTrades()).map((item) => item.pair),
+      ["EURUSD"],
+    )
+  }, addedAt)
+})
+
+test("discarding a picture that is on a trade leaves that file", async () => {
+  await withJournal(async (journal, directory) => {
+    const held = await journal.keepPicture(png())
+    await journal.saveTrade(aTrade({ picture: held.picture }))
+    await assert.rejects(() => journal.discardPicture(held.picture), /on a trade/)
+    assert.equal((await readFile(join(directory, "screenshots", held.picture))).length > 0, true)
+    await journal.discardPicture("2026-12-10-165231.png")
+    await assert.rejects(() => journal.discardPicture("../journal.sqlite"), /png or jpg/)
+  }, addedAt)
+})
+
+test("a diary has no picture", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveDiary({
+      day: "2026-12-07",
+      feeling: "calm",
+      picture: png(),
+    })
+    assert.equal("picture" in saved, false)
+    assert.equal("picture" in (await journal.getDiary("2026-12-07")), false)
+    await assert.rejects(readdir(join(directory, "screenshots")), { code: "ENOENT" })
+  }, addedAt)
+})
+
+test("an existing journal can store a picture name", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const { DatabaseSync } = await import("node:sqlite")
+  const db = new DatabaseSync(join(directory, "journal.sqlite"))
+  db.exec(`
+    CREATE TABLE trades (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      pair TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      entry TEXT NOT NULL,
+      exit TEXT NOT NULL,
+      riskPercent TEXT NOT NULL,
+      result TEXT NOT NULL,
+      feeling TEXT NOT NULL,
+      feelingNote TEXT NOT NULL,
+      whatWentWrong TEXT NOT NULL,
+      plan TEXT NOT NULL,
+      planSentence TEXT NOT NULL
+    );
+    CREATE TABLE diaries (
+      day TEXT PRIMARY KEY,
+      feeling TEXT NOT NULL,
+      whatWentWrong TEXT NOT NULL
+    );
+    CREATE TABLE meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `)
+  db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run("json_imported", "1")
+  db.prepare(
+    `INSERT INTO trades (
+      id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "trade-1",
+    "2026-12-07",
+    "EURUSD",
+    "long",
+    "London open",
+    "a bit after 11",
+    "0.50",
+    "win",
+    "calm",
+    "Steady.",
+    "Moved the stop.",
+    "followed",
+    "One trade.",
+  )
+  db.close()
+  const journal = await openJournal(directory, addedAt)
+  try {
+    const pictured = await journal.setTradePicture("trade-1", png())
+    assert.equal(pictured.picture, "2026-12-10-165230.png")
+    assert.equal(pictured.entry, "London open")
+    assert.equal(pictured.whatWentWrong, "Moved the stop.")
+    const stored = (await journal.listTrades())[0]
+    assert.equal(stored.picture, "2026-12-10-165230.png")
+    assert.equal(stored.pictureMissing, false)
+    assert.equal(stored.entry, "London open")
+  } finally {
+    await journal.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("a failed picture save leaves the stored picture", async () => {
+  await withJournal(async (journal, directory) => {
+    const saved = await journal.saveTrade(aTrade())
+    const first = await journal.setTradePicture(saved.id, png("first-picture"))
+    const blocked = join(directory, "journal.sqlite-journal")
+    await mkdir(blocked)
+    try {
+      await assert.rejects(() => journal.setTradePicture(saved.id, png("second-picture")), /could not be saved/i)
+    } finally {
+      await rm(blocked, { recursive: true, force: true })
+    }
+    assert.equal((await journal.listTrades())[0].picture, first.picture)
+    assert.deepEqual(await readdir(join(directory, "screenshots")), [first.picture])
+    assert.equal((await readFile(join(directory, "screenshots", first.picture))).includes("second-picture"), false)
+  }, addedAt)
+})
+
+test("the trade form can add, open, and remove one picture without drawing it", async () => {
+  const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
+  const main = await readFile(new URL("../src/main.js", import.meta.url), "utf8")
+  const bridge = await readFile(new URL("../src/preload.cjs", import.meta.url), "utf8")
+  const page = await readFile(new URL("../src/index.html", import.meta.url), "utf8")
+  const diaryAt = screen.indexOf("function diaryForm")
+  const tradeAt = screen.indexOf("function tradeForm")
+  const diarySource = screen.slice(diaryAt, tradeAt)
+  const detailAt = screen.indexOf("function historyDetail")
+  const detailSource = screen.slice(detailAt, screen.indexOf("function historyItem"))
+
+  assert.equal(diarySource.includes("Open picture"), false)
+  assert.equal(diarySource.includes("Choose picture"), false)
+  assert.equal(diarySource.includes("Paste picture"), false)
+  assert.match(screen, /Choose picture/)
+  assert.match(screen, /Paste picture/)
+  assert.match(screen, /Open picture/)
+  assert.match(screen, /Remove picture/)
+  assert.match(screen, /The picture is missing\./)
+  assert.match(screen, /clipboardData/)
+  assert.equal(screen.includes('createElement("img")'), false)
+  assert.equal(screen.includes("file.name"), false)
+  assert.equal(detailSource.includes("Open picture"), false)
+  assert.equal(detailSource.includes('createElement("img")'), false)
+  assert.match(main, /shell\.openPath/)
+  assert.match(main, /readImage/)
+  assert.match(bridge, /openPicture/)
+  assert.match(bridge, /keepPicture/)
+  assert.match(bridge, /pastePicture/)
+  assert.equal(page.includes("<img"), false)
+  assert.match(page, /<button type="button" id="tab-day" class="current">Journal<\/button>/)
 })
