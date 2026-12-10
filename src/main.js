@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } from "electron"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { JournalError, journalDirectory, openJournal } from "./journal.js"
+import { JournalError, journalFolder, openJournal, rememberJournalFolder } from "./journal.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -10,6 +10,8 @@ if (!gotLock) {
   app.quit()
 } else {
   let win
+  let journal
+  let folder
 
   function fail(error) {
     console.error(error)
@@ -25,7 +27,42 @@ if (!gotLock) {
     }
   }
 
-  function register(journal) {
+  async function pickFolder() {
+    const picked = await dialog.showOpenDialog(win, {
+      title: "Choose a folder for the journal",
+      defaultPath: folder,
+      properties: ["openDirectory", "createDirectory"],
+    })
+    if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) return null
+    const next = picked.filePaths[0]
+    if (next === folder) return null
+    return next
+  }
+
+  async function useFolder(next) {
+    if (typeof next !== "string" || next.trim() === "" || next === folder) return folder
+    let opened
+    try {
+      opened = await openJournal(next)
+    } catch (error) {
+      if (error instanceof JournalError) throw error
+      throw new JournalError("The journal could not be opened.")
+    }
+    let stored
+    try {
+      stored = await rememberJournalFolder(next)
+    } catch (error) {
+      await opened.close()
+      throw error
+    }
+    const previous = journal
+    journal = opened
+    folder = stored
+    await previous.close()
+    return folder
+  }
+
+  function register() {
     const ownWindow = (event) => event.sender === win.webContents
 
     function on(channel, work) {
@@ -60,7 +97,9 @@ if (!gotLock) {
     on("journal:deleteDiary", (day) => journal.deleteDiary(day))
     on("journal:getDiary", (day) => journal.getDiary(day))
     on("journal:listDays", () => journal.listDays())
-    on("journal:savedAt", () => journalDirectory())
+    on("journal:savedAt", () => folder)
+    on("journal:chooseFolder", () => pickFolder())
+    on("journal:useFolder", (next) => useFolder(next))
   }
 
   function createWindow() {
@@ -103,8 +142,9 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
     try {
-      const journal = await openJournal(journalDirectory())
-      register(journal)
+      folder = await journalFolder()
+      journal = await openJournal(folder)
+      register()
       await createWindow()
       if (process.env.JOURNAL_SMOKE === "1") {
         const { runSmoke } = await import("./smoke.js")
