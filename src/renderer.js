@@ -667,22 +667,6 @@ function renderHistory() {
   for (const trade of visible) list.append(historyItem(trade))
 }
 
-function renderDays() {
-  const root = document.getElementById("day-list")
-  root.replaceChildren()
-  for (const savedDay of days) {
-    const chip = button(savedDay, savedDay === day ? "current" : "", () => {
-      day = savedDay
-      document.getElementById("day").value = savedDay
-      diaryEditing = false
-      closeTradeForm()
-      setStatus("")
-      refresh()
-    })
-    root.append(chip)
-  }
-}
-
 function render() {
   const onHistory = tab === "history"
   document.getElementById("day-screen").hidden = onHistory
@@ -694,7 +678,6 @@ function render() {
   if (days.length === 0 && !diary && trades.length === 0) banner.textContent = "Nothing saved yet."
   else if (!diary && trades.length === 0) banner.textContent = "Nothing saved for this day."
   else banner.textContent = ""
-  renderDays()
   renderDiary()
   renderTrades()
   if (onHistory) renderHistory()
