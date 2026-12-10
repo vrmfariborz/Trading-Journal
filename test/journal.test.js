@@ -1229,16 +1229,25 @@ test("the trade form can add, open, and remove one picture without drawing it", 
   assert.match(page, /<button type="button" id="tab-day" class="current">Journal<\/button>/)
 })
 
-test("settings can choose a folder and the next launch uses it", async () => {
+test("settings opens a window that shows the folder and can choose another", async () => {
   const page = await readFile(new URL("../src/index.html", import.meta.url), "utf8")
   const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
   const main = await readFile(new URL("../src/main.js", import.meta.url), "utf8")
   const bridge = await readFile(new URL("../src/preload.cjs", import.meta.url), "utf8")
   const header = page.slice(page.indexOf("<header>"), page.indexOf("</header>"))
+  const modalStart = page.indexOf('<dialog id="settings-modal"')
+  const modal = page.slice(modalStart, page.indexOf("</dialog>", modalStart))
 
   assert.match(header, /<button type="button" id="settings">Settings<\/button>/)
+  assert.equal(header.includes("settings-modal"), false)
+  assert.match(modal, /id="settings-folder"/)
+  assert.match(modal, /<button type="button" id="choose-folder">Choose folder<\/button>/)
+  assert.match(modal, /<button type="button" id="close-settings">Close<\/button>/)
+  assert.match(screen, /getElementById\("settings"\)\.addEventListener\("click", openSettings\)/)
+  assert.match(screen, /getElementById\("choose-folder"\)\.addEventListener\("click", chooseJournalFolder\)/)
+  assert.match(screen, /showModal\(\)/)
+  assert.match(screen, /settings-folder/)
   assert.match(screen, /chooseFolder/)
-  assert.match(screen, /getElementById\("settings"\)/)
   assert.match(bridge, /chooseFolder/)
   assert.match(main, /showOpenDialog/)
   assert.match(main, /openDirectory/)
@@ -1246,4 +1255,64 @@ test("settings can choose a folder and the next launch uses it", async () => {
   assert.match(main, /rememberJournalFolder\(/)
   assert.equal(main.includes("copyFile"), false)
   assert.equal(main.includes("rename("), false)
+})
+
+test("dark mode is remembered and the next launch reads it", async () => {
+  const { darkMode, rememberDarkMode } = await import("../src/journal.js")
+  const root = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const folder = join(root, "default")
+  const env = { JOURNAL_DIR: folder }
+  try {
+    assert.equal(await darkMode(env), false)
+
+    assert.equal(await rememberDarkMode(true, env), true)
+    assert.equal(await darkMode(env), true)
+    assert.equal((await readFile(join(folder, "dark.txt"), "utf8")).trim(), "on")
+    await assert.rejects(readFile(join(folder, "journal.sqlite")), { code: "ENOENT" })
+
+    await writeFile(join(folder, "dark.txt"), "on\n", "utf8")
+    assert.equal(await darkMode(env), true)
+
+    await writeFile(join(folder, "dark.txt"), " \n", "utf8")
+    assert.equal(await darkMode(env), false)
+
+    assert.equal(await rememberDarkMode(false, env), false)
+    assert.equal(await darkMode(env), false)
+    await assert.rejects(readFile(join(folder, "dark.txt")), { code: "ENOENT" })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("the settings window can switch on a dark page for the next launch", async () => {
+  const page = await readFile(new URL("../src/index.html", import.meta.url), "utf8")
+  const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
+  const theme = await readFile(new URL("../src/theme.js", import.meta.url), "utf8")
+  const css = await readFile(new URL("../src/styles.css", import.meta.url), "utf8")
+  const main = await readFile(new URL("../src/main.js", import.meta.url), "utf8")
+  const bridge = await readFile(new URL("../src/preload.cjs", import.meta.url), "utf8")
+  const head = page.slice(page.indexOf("<head>"), page.indexOf("</head>"))
+  const modalStart = page.indexOf('<dialog id="settings-modal"')
+  const modal = page.slice(modalStart, page.indexOf("</dialog>", modalStart))
+  const dark = css.slice(css.indexOf("html.dark"))
+
+  assert.match(head, /<script src="theme.js"><\/script>\s*<link rel="stylesheet" href="styles.css" \/>/)
+  assert.match(modal, /<input id="dark-mode" type="checkbox" role="switch" \/>/)
+  assert.match(modal, /Dark mode/)
+  assert.match(theme, /URLSearchParams/)
+  assert.match(theme, /get\("dark"\) === "on"/)
+  assert.match(theme, /classList\.add\("dark"\)/)
+  assert.match(screen, /classList\.toggle\("dark", on\)/)
+  assert.match(screen, /getElementById\("dark-mode"\)/)
+  assert.match(screen, /setDark/)
+  assert.match(bridge, /setDark/)
+  assert.match(main, /darkMode\(/)
+  assert.match(main, /rememberDarkMode\(/)
+  assert.match(main, /query: \{ dark: dark \? "on" : "off" \}/)
+  assert.match(css.slice(0, css.indexOf("html.dark")), /--paper:\s*#f6f3ee/)
+  assert.match(css, /background:\s*var\(--field\)/)
+  assert.match(css, /background:\s*var\(--paper\)/)
+  assert.match(dark, /color-scheme:\s*dark/)
+  assert.match(dark, /--paper:\s*#1c1915/)
+  assert.match(dark, /--field:/)
 })

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'" />
     <title>Trading Journal</title>
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -56,6 +57,19 @@
     <footer>
       <p id="saved-at">Saved on this machine.</p>
     </footer>
+    <dialog id="settings-modal" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <p>Saved on this machine in</p>
+      <p id="settings-folder"></p>
+      <div class="row">
+        <button type="button" id="choose-folder">Choose folder</button>
+        <button type="button" id="close-settings">Close</button>
+      </div>
+      <label class="switch" for="dark-mode">
+        <input id="dark-mode" type="checkbox" role="switch" />
+        Dark mode
+      </label>
+    </dialog>
     <script type="module" src="renderer.js"></script>
   </body>
 </html>

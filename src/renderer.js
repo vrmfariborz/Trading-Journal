@@ -761,6 +761,35 @@ let choosingFolder = false
 
 function showSavedFolder(savedFolder) {
   document.getElementById("saved-at").textContent = `Saved on this machine in ${savedFolder}.`
+  const shown = document.getElementById("settings-folder")
+  if (shown) shown.textContent = savedFolder
+}
+
+function applyDark(on) {
+  document.documentElement.classList.toggle("dark", on)
+}
+
+function openSettings() {
+  document.getElementById("dark-mode").checked = document.documentElement.classList.contains("dark")
+  const modal = document.getElementById("settings-modal")
+  if (!modal.open) modal.showModal()
+}
+
+function closeSettings() {
+  document.getElementById("settings-modal").close()
+}
+
+async function changeDark() {
+  const box = document.getElementById("dark-mode")
+  const on = box.checked
+  try {
+    const stored = await api.setDark(on)
+    applyDark(stored === true)
+    box.checked = stored === true
+  } catch (error) {
+    box.checked = document.documentElement.classList.contains("dark")
+    setStatus(error.message)
+  }
 }
 
 async function chooseJournalFolder() {
@@ -798,7 +827,10 @@ function start() {
     return
   }
   bindHistoryFilters()
-  document.getElementById("settings").addEventListener("click", chooseJournalFolder)
+  document.getElementById("settings").addEventListener("click", openSettings)
+  document.getElementById("choose-folder").addEventListener("click", chooseJournalFolder)
+  document.getElementById("close-settings").addEventListener("click", closeSettings)
+  document.getElementById("dark-mode").addEventListener("change", changeDark)
   document.getElementById("tab-day").addEventListener("click", showDay)
   document.getElementById("tab-history").addEventListener("click", showHistory)
   const dayInput = document.getElementById("day")

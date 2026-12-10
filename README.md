@@ -10,7 +10,7 @@ That is the whole install. Node.js is not required, and there is no setup wizard
 
 ## Where it is saved
 
-On Windows the journal is a SQLite file at `%APPDATA%\TradingJournal\journal.sqlite`. The app does not upload it. Settings, at the top of the window, can choose a different folder. The app remembers that folder and opens it the next time it starts. If you do not choose one, it keeps the folder above. It does not move the file already saved. If the folder you choose already has a journal, that journal opens.
+On Windows the journal is a SQLite file at `%APPDATA%\TradingJournal\journal.sqlite`. The app does not upload it. Settings, at the top of the window, opens a small window. It shows the folder where the journal is saved, and it can choose a different folder. The app remembers that folder and opens it the next time it starts. If you do not choose one, it keeps the folder above. It does not move the file already saved. If the folder you choose already has a journal, that journal opens. The same window has a dark mode switch. Turning it on makes Journal and History dark. The app remembers that and uses it the next time it opens. Off keeps this light page.
 
 If that folder already has a `journal.json` from an older version, the app copies those trades and diaries into `journal.sqlite` the first time it opens. After that it only reads and writes the SQLite file. The old `journal.json` stays where it is, and later edits are not written back to it.
 

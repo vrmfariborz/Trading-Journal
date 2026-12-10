@@ -29,4 +29,5 @@ contextBridge.exposeInMainWorld("journalApi", {
   savedAt: () => call("journal:savedAt"),
   chooseFolder: () => call("journal:chooseFolder"),
   useFolder: (directory) => call("journal:useFolder", directory),
+  setDark: (on) => call("journal:setDark", on),
 })
