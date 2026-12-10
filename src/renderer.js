@@ -1,4 +1,4 @@
-import { historyNumbers, historyTrades } from "./history.js"
+import { historyNumbers, historyPage, historyTrades } from "./history.js"
 import { DIRECTIONS, FEELINGS, LABELS, PLANS, RESULTS } from "./words.js"
 
 const FEELING_OPTIONS = FEELINGS.map((word) => [word, LABELS[word]])
@@ -24,6 +24,7 @@ let historyPlan = "all"
 let historyFeeling = "all"
 let historyOpen = null
 let historyLoaded = false
+let historyPageNumber = 0
 let renderCount = 0
 let savingDiary = false
 let savingTrade = false
@@ -641,11 +642,27 @@ function showHistoryNumbers(trades) {
   )
 }
 
+function showHistoryPager(page) {
+  const pager = document.getElementById("history-pager")
+  const show = Boolean(page && page.controls)
+  pager.hidden = !show
+  document.getElementById("history-previous").disabled = !show || page.page === 0
+  document.getElementById("history-next").disabled = !show || page.page >= page.pages - 1
+}
+
+function historyHeading(day) {
+  const heading = document.createElement("h3")
+  heading.className = "history-day"
+  heading.textContent = day
+  return heading
+}
+
 function renderHistory() {
   const list = document.getElementById("history-list")
   if (!historyLoaded) {
     list.replaceChildren()
     showHistoryNumbers(null)
+    showHistoryPager(null)
     return
   }
   const shown = historyTrades(allTrades, {
@@ -654,17 +671,27 @@ function renderHistory() {
     feeling: historyFeeling,
   })
   showHistoryNumbers(shown)
+  const paged = historyPage(shown, historyPageNumber)
+  historyPageNumber = paged.page
+  showHistoryPager(paged)
   list.replaceChildren()
-  let visible = shown
-  if (tradeEditing && tradeEditing !== "new" && !shown.some((trade) => trade.id === tradeEditing)) {
-    const editing = allTrades.find((trade) => trade.id === tradeEditing)
-    if (editing) visible = [editing, ...shown]
+  const onPage = new Set()
+  for (const group of paged.days) {
+    for (const trade of group.trades) onPage.add(trade.id)
   }
-  if (visible.length === 0) {
+  let editing = null
+  if (tradeEditing && tradeEditing !== "new" && !onPage.has(tradeEditing)) {
+    editing = allTrades.find((trade) => trade.id === tradeEditing) || null
+  }
+  if (editing) list.append(historyItem(editing))
+  if (paged.days.length === 0 && !editing) {
     list.append(paragraph("", allTrades.length === 0 ? "No trades yet." : "No trades match."))
     return
   }
-  for (const trade of visible) list.append(historyItem(trade))
+  for (const group of paged.days) {
+    list.append(historyHeading(group.day))
+    for (const trade of group.trades) list.append(historyItem(trade))
+  }
 }
 
 function render() {
@@ -684,6 +711,7 @@ function render() {
   else {
     document.getElementById("history-list").replaceChildren()
     showHistoryNumbers(null)
+    showHistoryPager(null)
   }
   renderCount += 1
   document.body.dataset.render = String(renderCount)
@@ -728,15 +756,26 @@ function bindHistoryFilters() {
   feeling.value = "all"
   search.addEventListener("input", () => {
     historySearch = search.value
+    historyPageNumber = 0
     if (tab === "history" && !tradeEditing) render()
   })
   plan.addEventListener("change", () => {
     historyPlan = plan.value
+    historyPageNumber = 0
     if (tab === "history" && !tradeEditing) render()
   })
   feeling.addEventListener("change", () => {
     historyFeeling = feeling.value
+    historyPageNumber = 0
     if (tab === "history" && !tradeEditing) render()
+  })
+  document.getElementById("history-previous").addEventListener("click", () => {
+    historyPageNumber -= 1
+    render()
+  })
+  document.getElementById("history-next").addEventListener("click", () => {
+    historyPageNumber += 1
+    render()
   })
 }
 
@@ -792,6 +831,7 @@ async function chooseJournalFolder() {
     tradeEditing = null
     historyOpen = null
     historyLoaded = false
+    historyPageNumber = 0
     trades = []
     allTrades = []
     days = []

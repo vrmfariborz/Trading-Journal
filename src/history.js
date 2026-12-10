@@ -32,6 +32,44 @@ function percent(part, whole) {
   return `${Math.round((part * 100) / whole)}%`
 }
 
+const DAYS_ON_A_PAGE = 14
+
+function groupDays(trades) {
+  const groups = []
+  const indexByDay = new Map()
+  for (const trade of trades) {
+    const found = indexByDay.get(trade.day)
+    if (found === undefined) {
+      indexByDay.set(trade.day, groups.length)
+      groups.push({ day: trade.day, trades: [trade] })
+    } else {
+      groups[found].trades.push(trade)
+    }
+  }
+  return groups
+}
+
+function pageIndex(pages, page) {
+  if (pages === 0) return 0
+  const index = Number.isInteger(page) ? page : 0
+  if (index < 0) return 0
+  if (index > pages - 1) return pages - 1
+  return index
+}
+
+export function historyPage(trades, page = 0) {
+  const groups = groupDays(trades)
+  const pages = Math.ceil(groups.length / DAYS_ON_A_PAGE)
+  const index = pageIndex(pages, page)
+  const start = index * DAYS_ON_A_PAGE
+  return {
+    days: groups.slice(start, start + DAYS_ON_A_PAGE),
+    page: index,
+    pages,
+    controls: pages > 1,
+  }
+}
+
 export function historyNumbers(trades) {
   let wins = 0
   let breakEven = 0

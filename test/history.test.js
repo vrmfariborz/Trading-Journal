@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { historyNumbers, historyTrades } from "../src/history.js"
+import { historyNumbers, historyPage, historyTrades } from "../src/history.js"
 import { openJournal } from "../src/journal.js"
 
 async function withJournal(fn) {
@@ -329,6 +329,160 @@ test("history numbers follow the search and the plan and feeling filters", () =>
       plan: "Plan followed —",
     },
   )
+})
+
+function isoDay(offset) {
+  const date = new Date(Date.UTC(2026, 0, 1 + offset))
+  return date.toISOString().slice(0, 10)
+}
+
+test("history puts a heading on each day in the list and skips a day with nothing", () => {
+  const stored = [
+    aTrade({ day: "2026-12-08", pair: "GBPUSD", planSentence: "First." }),
+    aTrade({ day: "2026-12-10", pair: "EURUSD", planSentence: "Second." }),
+    aTrade({ day: "2026-12-10", pair: "USDJPY", planSentence: "Third." }),
+  ]
+  const page = historyPage(historyTrades(stored, { search: "", plan: "all", feeling: "all" }), 0)
+  assert.deepEqual(
+    page.days.map((group) => group.day),
+    ["2026-12-10", "2026-12-08"],
+  )
+  assert.deepEqual(
+    page.days[0].trades.map((trade) => trade.pair),
+    ["USDJPY", "EURUSD"],
+  )
+  assert.deepEqual(
+    page.days[1].trades.map((trade) => trade.pair),
+    ["GBPUSD"],
+  )
+})
+
+test("a history page holds 14 days", () => {
+  const stored = []
+  for (let offset = 0; offset < 15; offset += 1) {
+    stored.push(aTrade({ day: isoDay(offset), pair: `P${offset}` }))
+  }
+  const shown = historyTrades(stored, {})
+  const first = historyPage(shown, 0)
+  const second = historyPage(shown, 1)
+  assert.equal(first.days.length, 14)
+  assert.equal(second.days.length, 1)
+  assert.equal(first.page, 0)
+  assert.equal(second.page, 1)
+  assert.equal(first.days[0].day, isoDay(14))
+  assert.equal(first.days[13].day, isoDay(1))
+  assert.equal(second.days[0].day, isoDay(0))
+  assert.equal(historyPage(shown, 5).page, 1)
+})
+
+test("a history page does not split a day", () => {
+  const stored = []
+  for (let offset = 0; offset < 15; offset += 1) {
+    stored.push(aTrade({ day: isoDay(offset), pair: `P${offset}a` }))
+    if (offset === 1) {
+      stored.push(aTrade({ day: isoDay(offset), pair: "P1b" }))
+      stored.push(aTrade({ day: isoDay(offset), pair: "P1c" }))
+    }
+  }
+  const shown = historyTrades(stored, {})
+  const first = historyPage(shown, 0)
+  const second = historyPage(shown, 1)
+  const boundary = first.days.find((group) => group.day === isoDay(1))
+  assert.deepEqual(
+    boundary.trades.map((trade) => trade.pair),
+    ["P1c", "P1b", "P1a"],
+  )
+  assert.equal(
+    second.days.some((group) => group.day === isoDay(1)),
+    false,
+  )
+  assert.deepEqual(
+    second.days.map((group) => group.day),
+    [isoDay(0)],
+  )
+  const scattered = historyPage(
+    historyTrades(
+      [
+        aTrade({ day: "2026-12-01", pair: "EARLY" }),
+        aTrade({ day: "2026-12-03", pair: "MID" }),
+        aTrade({ day: "2026-12-01", pair: "LATE" }),
+      ],
+      {},
+    ),
+    0,
+  )
+  assert.deepEqual(
+    scattered.days.map((group) => group.day),
+    ["2026-12-01", "2026-12-03"],
+  )
+  assert.deepEqual(
+    scattered.days[0].trades.map((trade) => trade.pair),
+    ["LATE", "EARLY"],
+  )
+})
+
+test("history hides previous and next on one page and on an empty list", () => {
+  assert.equal(historyPage([], 0).controls, false)
+  assert.deepEqual(historyPage([], 3).days, [])
+  assert.equal(historyPage([aTrade({ day: "2026-12-07" })], 0).controls, false)
+  const stored = []
+  for (let offset = 0; offset < 14; offset += 1) {
+    stored.push(aTrade({ day: isoDay(offset), pair: `P${offset}` }))
+  }
+  assert.equal(historyPage(historyTrades(stored, { plan: "all" }), 0).controls, false)
+  stored.push(aTrade({ day: isoDay(14), pair: "EXTRA" }))
+  const many = historyPage(historyTrades(stored, {}), 0)
+  assert.equal(many.controls, true)
+  assert.equal(many.days.length, 14)
+})
+
+test("history numbers follow the full filtered list when a page changes", () => {
+  const stored = []
+  for (let offset = 0; offset < 15; offset += 1) {
+    const kept = offset !== 0
+    stored.push(
+      aTrade({
+        day: isoDay(offset),
+        pair: offset % 2 === 0 ? "EURUSD" : "USDJPY",
+        result: kept ? "win" : "loss",
+        plan: kept ? "followed" : "broke",
+        planSentence: kept ? "Held the level." : "I added.",
+        feeling: offset === 14 ? "anxious" : "calm",
+        feelingNote: offset === 7 ? "Waited for the level." : "Steady.",
+      }),
+    )
+  }
+  const shown = historyTrades(stored, { search: "", plan: "all", feeling: "all" })
+  const full = {
+    count: "15 trades",
+    win: "Win rate 93% · Break even 0",
+    plan: "Plan followed 93%",
+  }
+  assert.deepEqual(historyNumbers(shown), full)
+  const first = historyPage(shown, 0)
+  const second = historyPage(shown, 1)
+  assert.equal(first.days.length, 14)
+  assert.equal(second.days.length, 1)
+  assert.notDeepEqual(
+    historyNumbers(first.days.flatMap((group) => group.trades)),
+    full,
+  )
+  assert.notDeepEqual(
+    historyNumbers(second.days.flatMap((group) => group.trades)),
+    full,
+  )
+  const filtered = historyTrades(stored, { search: "level", plan: "followed", feeling: "calm" })
+  const filteredPage = historyPage(filtered, 0)
+  assert.equal(filteredPage.controls, false)
+  assert.deepEqual(
+    filteredPage.days.map((group) => group.day),
+    [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((offset) => isoDay(offset)),
+  )
+  assert.deepEqual(historyNumbers(filtered), {
+    count: "13 trades",
+    win: "Win rate 100% · Break even 0",
+    plan: "Plan followed 100%",
+  })
 })
 
 test("history numbers count the listed trades, the win rate, and the plan share", () => {
