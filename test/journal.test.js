@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { historyNumbers, historyTrades } from "../src/history.js"
 import { journalDirectory, openJournal } from "../src/journal.js"
 
 async function withJournal(fn, options) {
@@ -45,6 +46,23 @@ function aTrade(overrides = {}) {
     plan: "followed",
     planSentence: "Entered only after the London level held.",
     ...overrides,
+  }
+}
+
+async function storedMarks(directory) {
+  const { DatabaseSync } = await import("node:sqlite")
+  const db = new DatabaseSync(join(directory, "journal.sqlite"))
+  try {
+    return db.prepare(`
+      SELECT pair, direction, result, plan,
+        typeof(direction) AS directionType,
+        typeof(result) AS resultType,
+        typeof(plan) AS planType
+      FROM trades
+      ORDER BY rowid
+    `).all()
+  } finally {
+    db.close()
   }
 }
 
@@ -189,6 +207,74 @@ test("a break-even trade can also be marked broke", async () => {
     assert.equal(saved.plan, "broke")
     assert.equal(saved.planSentence, "I added to the loser.")
     assert.equal(saved.feeling, "FOMO")
+  })
+})
+
+test("direction, result, and plan are stored as integers and read back as words", async () => {
+  await withJournal(async (journal, directory) => {
+    await journal.saveTrade(aTrade())
+    await journal.saveTrade(aTrade({
+      pair: "USDJPY",
+      direction: "short",
+      result: "loss",
+      plan: "broke",
+      planSentence: "I added.",
+    }))
+    const third = await journal.saveTrade(aTrade({
+      pair: "GBPUSD",
+      result: "break even",
+      plan: "broke",
+      planSentence: "I added.",
+    }))
+    await journal.updateTrade(third.id, aTrade({
+      pair: "GBPUSD",
+      direction: "short",
+      result: "win",
+      plan: "followed",
+    }))
+
+    const marks = await storedMarks(directory)
+    assert.equal(marks[0].direction, 0)
+    assert.equal(marks[0].result, 1)
+    assert.equal(marks[0].plan, 1)
+    assert.equal(marks[0].directionType, "integer")
+    assert.equal(marks[0].resultType, "integer")
+    assert.equal(marks[0].planType, "integer")
+    assert.equal(marks[1].direction, 1)
+    assert.equal(marks[1].result, 2)
+    assert.equal(marks[1].plan, 0)
+    assert.equal(marks[1].directionType, "integer")
+    assert.equal(marks[1].resultType, "integer")
+    assert.equal(marks[1].planType, "integer")
+    assert.equal(marks[2].direction, 1)
+    assert.equal(marks[2].result, 1)
+    assert.equal(marks[2].plan, 1)
+    assert.equal(marks[2].planType, "integer")
+
+    const trades = await journal.listTrades()
+    assert.equal(trades[0].direction, "long")
+    assert.equal(trades[0].result, "win")
+    assert.equal(trades[0].plan, "followed")
+    assert.equal(trades[1].direction, "short")
+    assert.equal(trades[1].result, "loss")
+    assert.equal(trades[1].plan, "broke")
+    assert.equal(trades[2].direction, "short")
+    assert.equal(trades[2].result, "win")
+    assert.equal(trades[2].plan, "followed")
+    assert.deepEqual(historyNumbers(trades), {
+      count: "3 trades",
+      win: "Win rate 67% · Break even 0",
+      plan: "Plan followed 67%",
+    })
+    assert.deepEqual(historyNumbers(historyTrades(trades, { plan: "broke" })), {
+      count: "1 trade",
+      win: "Win rate 0% · Break even 0",
+      plan: "Plan followed 0%",
+    })
+    assert.deepEqual(
+      historyTrades(trades, { plan: "followed" }).map((trade) => trade.pair),
+      ["GBPUSD", "EURUSD"],
+    )
   })
 })
 
@@ -586,6 +672,16 @@ test("an old journal.json is copied into sqlite once and then left unchanged", a
     assert.equal(trades[0].entry, "1.0850")
     assert.equal(trades[0].exit, "1.0870")
     assert.equal(trades[0].feelingNote, "Steady.")
+    assert.equal(trades[0].direction, "long")
+    assert.equal(trades[0].result, "win")
+    assert.equal(trades[0].plan, "followed")
+    const imported = await storedMarks(directory)
+    assert.equal(imported[0].direction, 0)
+    assert.equal(imported[0].result, 1)
+    assert.equal(imported[0].plan, 1)
+    assert.equal(imported[0].directionType, "integer")
+    assert.equal(imported[0].resultType, "integer")
+    assert.equal(imported[0].planType, "integer")
     assert.equal((await journal.getDiary("2026-12-07")).feeling, "anxious")
     assert.equal((await journal.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
 
@@ -633,6 +729,143 @@ test("a journal file with a bad feeling is left as it is", async () => {
     await writeFile(file, body)
     await assert.rejects(() => openJournal(directory), /could not be read/i)
     assert.equal(await readFile(file, "utf8"), body)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("opening converts stored direction, result, and plan words into integers", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const { DatabaseSync } = await import("node:sqlite")
+  const db = new DatabaseSync(join(directory, "journal.sqlite"))
+  db.exec(`
+    CREATE TABLE trades (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      pair TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      entry TEXT NOT NULL,
+      exit TEXT NOT NULL,
+      riskPercent TEXT NOT NULL,
+      result TEXT NOT NULL,
+      feeling TEXT NOT NULL,
+      feelingNote TEXT NOT NULL,
+      whatWentWrong TEXT NOT NULL,
+      plan TEXT NOT NULL,
+      planSentence TEXT NOT NULL
+    );
+    CREATE TABLE diaries (
+      day TEXT PRIMARY KEY,
+      feeling TEXT NOT NULL,
+      whatWentWrong TEXT NOT NULL
+    );
+    CREATE TABLE meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `)
+  const insert = db.prepare(`
+    INSERT INTO trades (
+      id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `)
+  insert.run("trade-1", "2026-12-07", "EURUSD", "long", "1.0850", "1.0870", "0.50", "win", "calm", "Steady.", "", "followed", "One trade.")
+  insert.run("trade-2", "2026-12-07", "USDJPY", "short", "", "", "1", "loss", "revenge", "", "Chased.", "broke", "I added.")
+  insert.run("trade-3", "2026-12-08", "GBPUSD", "long", "", "", "0.25", "break even", "anxious", "", "", "followed", "One trade.")
+  db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run("json_imported", "1")
+  db.close()
+
+  const journal = await openJournal(directory)
+  try {
+    const trades = await journal.listTrades()
+    assert.equal(trades[0].direction, "long")
+    assert.equal(trades[0].result, "win")
+    assert.equal(trades[0].plan, "followed")
+    assert.equal(trades[0].entry, "1.0850")
+    assert.equal(trades[1].direction, "short")
+    assert.equal(trades[1].result, "loss")
+    assert.equal(trades[1].plan, "broke")
+    assert.equal(trades[1].whatWentWrong, "Chased.")
+    assert.equal(trades[2].direction, "long")
+    assert.equal(trades[2].result, "break even")
+    assert.equal(trades[2].plan, "followed")
+    assert.deepEqual(historyNumbers(historyTrades(trades, { plan: "followed" })), {
+      count: "2 trades",
+      win: "Win rate 50% · Break even 1",
+      plan: "Plan followed 100%",
+    })
+    assert.deepEqual(historyNumbers(trades), {
+      count: "3 trades",
+      win: "Win rate 33% · Break even 1",
+      plan: "Plan followed 67%",
+    })
+  } finally {
+    await journal.close()
+  }
+
+  const marks = await storedMarks(directory)
+  assert.deepEqual(marks.map((row) => [row.pair, row.direction, row.result, row.plan]), [
+    ["EURUSD", 0, 1, 1],
+    ["USDJPY", 1, 2, 0],
+    ["GBPUSD", 0, 0, 1],
+  ])
+  for (const row of marks) {
+    assert.equal(row.directionType, "integer")
+    assert.equal(row.resultType, "integer")
+    assert.equal(row.planType, "integer")
+  }
+
+  const again = await openJournal(directory)
+  try {
+    const trades = await again.listTrades()
+    assert.equal(trades[0].direction, "long")
+    assert.equal(trades[1].plan, "broke")
+    assert.equal(trades[2].result, "break even")
+  } finally {
+    await again.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("a stored direction that is not long or short is left unchanged", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const { DatabaseSync } = await import("node:sqlite")
+  const db = new DatabaseSync(join(directory, "journal.sqlite"))
+  db.exec(`
+    CREATE TABLE trades (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      pair TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      entry TEXT NOT NULL,
+      exit TEXT NOT NULL,
+      riskPercent TEXT NOT NULL,
+      result TEXT NOT NULL,
+      feeling TEXT NOT NULL,
+      feelingNote TEXT NOT NULL,
+      whatWentWrong TEXT NOT NULL,
+      plan TEXT NOT NULL,
+      planSentence TEXT NOT NULL
+    );
+    CREATE TABLE meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `)
+  db.prepare(`
+    INSERT INTO trades (
+      id, day, pair, direction, entry, exit, riskPercent, result, feeling, feelingNote, whatWentWrong, plan, planSentence
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run("trade-1", "2026-12-07", "EURUSD", "sideways", "", "", "0.50", "win", "calm", "", "", "followed", "One trade.")
+  db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run("json_imported", "1")
+  db.close()
+
+  try {
+    await assert.rejects(() => openJournal(directory), /could not be read/i)
+    const marks = await storedMarks(directory)
+    assert.equal(marks[0].direction, "sideways")
+    assert.equal(marks[0].result, "win")
+    assert.equal(marks[0].plan, "followed")
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
