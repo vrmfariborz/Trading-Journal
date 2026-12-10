@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain } from "electron"
+import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } from "electron"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { JournalError, journalDirectory, openJournal } from "./journal.js"
@@ -38,6 +38,22 @@ if (!gotLock) {
     on("journal:saveTrade", (input) => journal.saveTrade(input))
     on("journal:updateTrade", (payload) => journal.updateTrade(payload && payload.id, payload && payload.input))
     on("journal:deleteTrade", (id) => journal.deleteTrade(id))
+    on("journal:keepPicture", (payload) => journal.keepPicture(payload && payload.bytes, payload && payload.previous))
+    on("journal:setTradePicture", (payload) => journal.setTradePicture(payload && payload.id, payload && payload.bytes))
+    on("journal:discardPicture", (name) => journal.discardPicture(name))
+    on("journal:removePicture", (id) => journal.removePicture(id))
+    on("journal:pastePicture", (payload) => {
+      const image = clipboard.readImage()
+      if (!image || image.isEmpty()) throw new JournalError("Copy a picture first.")
+      const bytes = image.toPNG()
+      if (payload && payload.id) return journal.setTradePicture(payload.id, bytes)
+      return journal.keepPicture(bytes, payload && payload.previous)
+    })
+    on("journal:openPicture", async (name) => {
+      const file = journal.picturePath(name)
+      const problem = await shell.openPath(file)
+      if (problem) throw new JournalError("The picture could not be opened.")
+    })
     on("journal:listTrades", (day) => journal.listTrades(day))
     on("journal:saveDiary", (input) => journal.saveDiary(input))
     on("journal:updateDiary", (payload) => journal.updateDiary(payload && payload.day, payload && payload.input))

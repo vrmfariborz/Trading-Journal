@@ -18,6 +18,8 @@ If that folder already has a `journal.json` from an older version, the app copie
 
 A trade has a pair, long or short, the risk percent you type, a result (win, loss, or break even), a feeling (calm, anxious, revenge, FOMO, or distracted), a feeling note, and followed or broke plus a sentence. The result is the one you choose. The app does not calculate it, and it does not keep pips, money amounts, or a library of plan rules.
 
+A trade can hold one png or jpg. Choose a file or paste a screenshot while you add or edit that trade. The picture is copied into a screenshots folder next to the journal, under a name like `2026-12-10-165230.png`. A new picture replaces the old one. Open picture asks Windows to open the file. The journal does not draw it. If the file is missing, the form says so. Remove picture deletes the file and keeps the trade. Deleting the trade deletes its picture too. A diary has no picture.
+
 A diary is one per day you pick. It has the same five feelings.
 
 A trade or diary saved by an older version can still hold an entry, an exit, and a note for what went wrong. Those stay in the file. History can still show an entry, an exit, and what went wrong on an older trade.
