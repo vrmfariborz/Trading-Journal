@@ -116,8 +116,8 @@ if (!gotLock) {
 
   function createWindow() {
     win = new BrowserWindow({
-      width: 880,
-      height: 900,
+      width: 960,
+      height: 920,
       minWidth: 640,
       minHeight: 560,
       show: false,
