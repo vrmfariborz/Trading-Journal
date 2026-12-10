@@ -35,13 +35,20 @@ function aTrade(overrides = {}) {
   }
 }
 
+test("the first tab is Journal", async () => {
+  const page = await readFile(new URL("../src/index.html", import.meta.url), "utf8")
+  assert.match(page, /<button type="button" id="tab-day" class="current">Journal<\/button>/)
+  assert.match(page, /<button type="button" id="tab-history">History<\/button>/)
+  assert.equal(page.includes("One forex day trader. On this machine only."), false)
+})
+
 test("the screen uses the journal's words", async () => {
   const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
   assert.match(screen, /from "\.\/words\.js"/)
   assert.equal(screen.includes('["calm", "Calm"]'), false)
 })
 
-test("the day screen does not ask for entry, exit, or what went wrong", async () => {
+test("the journal screen does not ask for entry, exit, or what went wrong", async () => {
   const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
   const historyAt = screen.indexOf("function historyDetail")
   const dayScreen = screen.slice(0, historyAt)
