@@ -1,4 +1,4 @@
-import { historyTrades } from "./history.js"
+import { historyNumbers, historyTrades } from "./history.js"
 import { DIRECTIONS, FEELINGS, LABELS, PLANS, RESULTS } from "./words.js"
 
 const FEELING_OPTIONS = FEELINGS.map((word) => [word, LABELS[word]])
@@ -599,10 +599,25 @@ function historyItem(trade) {
   return card
 }
 
+function showHistoryNumbers(trades) {
+  const root = document.getElementById("history-numbers")
+  if (!trades) {
+    root.replaceChildren()
+    return
+  }
+  const numbers = historyNumbers(trades)
+  root.replaceChildren(
+    paragraph("", numbers.count),
+    paragraph("", numbers.win),
+    paragraph("", numbers.plan),
+  )
+}
+
 function renderHistory() {
   const list = document.getElementById("history-list")
   if (!historyLoaded) {
     list.replaceChildren()
+    showHistoryNumbers(null)
     return
   }
   const shown = historyTrades(allTrades, {
@@ -610,6 +625,7 @@ function renderHistory() {
     plan: historyPlan,
     feeling: historyFeeling,
   })
+  showHistoryNumbers(shown)
   list.replaceChildren()
   let visible = shown
   if (tradeEditing && tradeEditing !== "new" && !shown.some((trade) => trade.id === tradeEditing)) {
@@ -654,7 +670,10 @@ function render() {
   renderDiary()
   renderTrades()
   if (onHistory) renderHistory()
-  else document.getElementById("history-list").replaceChildren()
+  else {
+    document.getElementById("history-list").replaceChildren()
+    showHistoryNumbers(null)
+  }
   renderCount += 1
   document.body.dataset.render = String(renderCount)
 }

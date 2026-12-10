@@ -27,3 +27,26 @@ export function historyTrades(trades, criteria = {}) {
   }
   return matched
 }
+
+function percent(part, whole) {
+  return `${Math.round((part * 100) / whole)}%`
+}
+
+export function historyNumbers(trades) {
+  let wins = 0
+  let breakEven = 0
+  let followed = 0
+  for (const trade of trades) {
+    if (trade.result === "win") wins += 1
+    else if (trade.result === "break even") breakEven += 1
+    if (trade.plan === "followed") followed += 1
+  }
+  const count = trades.length
+  const rate = count === 0 ? "—" : percent(wins, count)
+  const share = count === 0 ? "—" : percent(followed, count)
+  return {
+    count: count === 1 ? "1 trade" : `${count} trades`,
+    win: `Win rate ${rate} · Break even ${breakEven}`,
+    plan: `Plan followed ${share}`,
+  }
+}
