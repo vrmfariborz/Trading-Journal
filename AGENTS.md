@@ -12,7 +12,7 @@ A local journal for one forex day trader. Trades and one diary per day stay on t
 
 ## What a trade and a diary are
 
-A trade: pair, direction (long or short), entry, exit, risk percent (typed, never calculated), result (win, loss, or break even), one feeling (calm, anxious, revenge, FOMO, or distracted), a feeling note, what went wrong, and followed or broke plus a sentence. Entry and exit are text the trader types. A diary is one per day: the same feelings and a note for what went wrong that day. Edit changes a saved trade or diary. Delete removes that trade or that diary for good. There is no trash and no undo. Deleting a diary leaves that day's trades. The closed lists and their labels live in `src/words.js`.
+A trade: pair, direction (long or short), risk percent (typed, never calculated), result (win, loss, or break even), one feeling (calm, anxious, revenge, FOMO, or distracted), a feeling note, and followed or broke plus a sentence. A diary is one per day: the same feelings. Edit changes a saved trade or diary. Delete removes that trade or that diary for good. There is no trash and no undo. Deleting a diary leaves that day's trades. Rows already stored can still hold an entry, an exit, and what went wrong. New saves do not collect those, and an edit does not replace a value already stored. History can still show them. The Day screen does not. The closed lists and their labels live in `src/words.js`.
 
 ## How the code is split
 

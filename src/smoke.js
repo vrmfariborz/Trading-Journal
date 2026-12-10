@@ -41,21 +41,22 @@ const fillDay = `
   day.dispatchEvent(new Event("change"))
   await window.__journalSmoke.nextRender()
   document.querySelector("#write-diary").click()
-  document.querySelector("#diary-wrong").value = "draft that should close"
+  document.querySelector("#diary-feeling").value = "revenge"
   document.querySelector("#add-trade").click()
-  if (document.querySelector("#diary-wrong")) throw new Error("The diary form stayed open beside the trade form")
+  if (document.querySelector("#diary-feeling")) throw new Error("The diary form stayed open beside the trade form")
   if (!document.querySelector("#pair")) throw new Error("The trade form did not open")
+  if (document.querySelector("#entry") || document.querySelector("#exit") || document.querySelector("#went-wrong")) {
+    throw new Error("The trade form still asks for entry, exit, or what went wrong")
+  }
   document.querySelector("#cancel-trade").click()
   document.querySelector("#write-diary").click()
+  if (document.querySelector("#diary-wrong")) throw new Error("The diary form still asks what went wrong")
   document.querySelector("#diary-feeling").value = "anxious"
-  document.querySelector("#diary-wrong").value = "Held a loser too long."
   document.querySelector("#save-diary").click()
-  await window.__journalSmoke.waitFor("Held a loser too long.")
+  await window.__journalSmoke.waitFor("Anxious")
   document.querySelector("#add-trade").click()
   document.querySelector("#pair").value = "EURUSD"
   document.querySelector("#direction").value = "long"
-  document.querySelector("#entry").value = "1.0850"
-  document.querySelector("#exit").value = "1.0870"
   document.querySelector("#risk").value = "0.50"
   document.querySelector("#result").value = "win"
   document.querySelector("#feeling").value = "calm"
@@ -107,7 +108,6 @@ const browseHistory = `
   feeling.value = "all"
   feeling.dispatchEvent(new Event("change"))
   document.querySelector(".history-row").click()
-  if (!document.body.innerText.includes("1.0850")) throw new Error("Opening the row did not show the entry")
   if (!document.body.innerText.includes("One trade, then done.")) throw new Error("Opening the row did not show the sentence")
   if (!document.body.innerText.includes("2026-12-07")) throw new Error("Opening the row did not show the day")
   document.querySelector("#history-list .edit-trade").click()
@@ -129,7 +129,7 @@ const backToDay = `
 (async () => {
   document.querySelector("#tab-day").click()
   await window.__journalSmoke.nextRender()
-  if (!document.body.innerText.includes("Held a loser too long.")) throw new Error("The day diary did not come back")
+  if (!document.body.innerText.includes("Anxious")) throw new Error("The day diary did not come back")
   if (!document.body.innerText.includes("EURUSD")) throw new Error("The day trade did not come back")
 })()
 `
@@ -174,10 +174,17 @@ export async function runSmoke(win) {
     const saved = await openJournal(journalDirectory())
     const trades = await saved.listTrades("2026-12-07")
     const diary = await saved.getDiary("2026-12-07")
-    if (trades.length !== 1 || trades[0].pair !== "EURUSD" || trades[0].riskPercent !== "0.50") {
+    if (
+      trades.length !== 1 ||
+      trades[0].pair !== "EURUSD" ||
+      trades[0].riskPercent !== "0.50" ||
+      trades[0].entry !== "" ||
+      trades[0].exit !== "" ||
+      trades[0].whatWentWrong !== ""
+    ) {
       throw new Error("The saved trade was not stored on this machine.")
     }
-    if (!diary || diary.feeling !== "anxious" || diary.whatWentWrong !== "Held a loser too long." || "feelingNote" in diary) {
+    if (!diary || diary.feeling !== "anxious" || diary.whatWentWrong !== "" || "feelingNote" in diary) {
       throw new Error("The saved diary was not stored on this machine.")
     }
 

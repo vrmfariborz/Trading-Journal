@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -77,15 +77,57 @@ test("history search matches the pair", async () => {
 })
 
 test("history search matches what went wrong", async () => {
-  await withJournal(async (journal) => {
-    await journal.saveTrade(aTrade({ pair: "EURUSD", whatWentWrong: "Moved the stop." }))
-    await journal.saveTrade(aTrade({ pair: "USDJPY", whatWentWrong: "" }))
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const journalFile = join(directory, "journal.json")
+  await writeFile(
+    journalFile,
+    JSON.stringify({
+      trades: [
+        {
+          id: "trade-1",
+          day: "2026-12-07",
+          pair: "EURUSD",
+          direction: "long",
+          entry: "1.0850",
+          exit: "1.0870",
+          riskPercent: "0.50",
+          result: "win",
+          feeling: "calm",
+          feelingNote: "Waited for the level.",
+          whatWentWrong: "Moved the stop.",
+          plan: "followed",
+          planSentence: "One trade.",
+        },
+        {
+          id: "trade-2",
+          day: "2026-12-07",
+          pair: "USDJPY",
+          direction: "short",
+          entry: "150.10",
+          exit: "150.40",
+          riskPercent: "0.50",
+          result: "loss",
+          feeling: "calm",
+          feelingNote: "",
+          whatWentWrong: "",
+          plan: "broke",
+          planSentence: "I added.",
+        },
+      ],
+      diaries: [],
+    }),
+  )
+  const journal = await openJournal(directory)
+  try {
     const history = historyTrades(await journal.listTrades(), { search: "stop" })
     assert.deepEqual(
       history.map((trade) => trade.pair),
       ["EURUSD"],
     )
-  })
+  } finally {
+    await journal.close()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 test("history search matches the feeling note", async () => {
