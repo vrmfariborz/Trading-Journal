@@ -38,7 +38,10 @@
         </section>
       </div>
       <section id="history-screen" hidden>
-        <h2>History</h2>
+        <div class="history-bar">
+          <h2>History</h2>
+          <button type="button" id="history-export">Export</button>
+        </div>
         <div class="history-filters">
           <div class="field search-field">
             <label for="history-search">Search</label>
@@ -64,6 +67,22 @@
         <p id="saved-at">Saved on this machine.</p>
       </footer>
     </div>
+    <dialog id="export-modal" aria-labelledby="export-title">
+      <h2 id="export-title">Export</h2>
+      <div class="field">
+        <label for="export-from">From</label>
+        <input id="export-from" type="date" />
+      </div>
+      <div class="field">
+        <label for="export-to">To</label>
+        <input id="export-to" type="date" />
+      </div>
+      <p id="export-note" role="alert"></p>
+      <div class="row">
+        <button type="button" id="export-save" class="primary">Save</button>
+        <button type="button" id="export-close">Close</button>
+      </div>
+    </dialog>
     <dialog id="settings-modal" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
       <p>Saved on this machine in</p>

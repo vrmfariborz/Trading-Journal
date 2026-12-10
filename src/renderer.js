@@ -780,6 +780,32 @@ function bindHistoryFilters() {
 }
 
 let choosingFolder = false
+let exporting = false
+
+function openExport() {
+  document.getElementById("export-note").textContent = ""
+  const modal = document.getElementById("export-modal")
+  if (!modal.open) modal.showModal()
+}
+
+function closeExport() {
+  document.getElementById("export-modal").close()
+}
+
+async function saveExport() {
+  if (exporting) return
+  exporting = true
+  const note = document.getElementById("export-note")
+  note.textContent = ""
+  try {
+    const saved = await api.exportTrades(read("export-from"), read("export-to"))
+    if (saved) closeExport()
+  } catch (error) {
+    note.textContent = error.message
+  } finally {
+    exporting = false
+  }
+}
 
 function showSavedFolder(savedFolder) {
   document.getElementById("saved-at").textContent = `Saved on this machine in ${savedFolder}.`
@@ -856,6 +882,9 @@ function start() {
   document.getElementById("dark-mode").addEventListener("change", changeDark)
   document.getElementById("tab-day").addEventListener("click", showDay)
   document.getElementById("tab-history").addEventListener("click", showHistory)
+  document.getElementById("history-export").addEventListener("click", openExport)
+  document.getElementById("export-save").addEventListener("click", saveExport)
+  document.getElementById("export-close").addEventListener("click", closeExport)
   const dayInput = document.getElementById("day")
   dayInput.value = day
   dayInput.addEventListener("change", () => {
