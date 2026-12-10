@@ -113,13 +113,10 @@ function tradeFields(trade) {
     day: read("trade-day"),
     pair: read("pair"),
     direction: read("direction"),
-    entry: read("entry"),
-    exit: read("exit"),
     riskPercent: read("risk"),
     result: read("result"),
     feeling: read("feeling"),
     feelingNote: read("feeling-note"),
-    whatWentWrong: read("went-wrong"),
     plan: read("plan"),
     planSentence: read("plan-sentence"),
   }
@@ -129,7 +126,6 @@ function diaryFields() {
   return {
     day: read("diary-day"),
     feeling: read("diary-feeling"),
-    whatWentWrong: read("diary-wrong"),
   }
 }
 
@@ -237,7 +233,6 @@ function diaryForm() {
   form.append(
     field("Day", dateControl("diary-day", diary ? diary.day : day)),
     field("Feeling", selectControl("diary-feeling", FEELING_OPTIONS, diary && diaryEditing ? diary.feeling : "")),
-    field("What went wrong", textControl("textarea", "diary-wrong", diary && diaryEditing ? diary.whatWentWrong : "", "What went wrong today")),
     actions([
       button("Save diary", "primary", () => {
         if (savingDiary) return
@@ -261,8 +256,6 @@ function diaryView() {
   const feeling = document.createElement("h3")
   feeling.textContent = LABELS[diary.feeling] || diary.feeling
   card.append(feeling)
-  if (diary.whatWentWrong) card.append(paragraph("", diary.whatWentWrong))
-  else card.append(paragraph("hint", "Nothing written for what went wrong."))
   card.append(
     actions([
       button("Edit", "", () => {
@@ -302,13 +295,10 @@ function tradeForm(trade) {
     field("Day", dateControl("trade-day", trade ? trade.day : day)),
     field("Pair", textControl("input", "pair", trade && trade.pair, "EURUSD")),
     field("Direction", selectControl("direction", DIRECTION_OPTIONS, trade && trade.direction)),
-    field("Entry", textControl("input", "entry", trade && trade.entry, "Price or time")),
-    field("Exit", textControl("input", "exit", trade && trade.exit, "Price or time")),
     field("Risk percent", textControl("input", "risk", trade && trade.riskPercent, "0.50")),
     field("Result", selectControl("result", RESULT_OPTIONS, trade && trade.result)),
     field("Feeling", selectControl("feeling", FEELING_OPTIONS, trade && trade.feeling)),
     field("Feeling note", textControl("textarea", "feeling-note", trade && trade.feelingNote, "")),
-    field("What went wrong", textControl("textarea", "went-wrong", trade && trade.whatWentWrong, "")),
     field("Followed or broke", selectControl("plan", PLAN_OPTIONS, trade && trade.plan)),
     field("Sentence", textControl("textarea", "plan-sentence", trade && trade.planSentence, "What you followed or broke")),
     actions([
@@ -341,11 +331,10 @@ function tradeCard(trade) {
   title.textContent = `${trade.pair} · ${LABELS[trade.direction] || trade.direction}`
   card.append(
     title,
-    paragraph("meta", `Entry ${trade.entry} · Exit ${trade.exit} · Risk ${trade.riskPercent}%`),
+    paragraph("meta", `Risk ${trade.riskPercent}%`),
     paragraph("", `${LABELS[trade.result] || trade.result} · ${LABELS[trade.feeling] || trade.feeling}`),
   )
   if (trade.feelingNote) card.append(paragraph("", trade.feelingNote))
-  if (trade.whatWentWrong) card.append(paragraph("", `What went wrong: ${trade.whatWentWrong}`))
   const planWord = LABELS[trade.plan] || trade.plan
   card.append(paragraph("", `${planWord}. ${trade.planSentence}`))
   const edit = button("Edit", "edit-trade", () => {
@@ -386,9 +375,13 @@ function word(value) {
 function historyDetail(trade) {
   const detail = document.createElement("div")
   detail.className = "history-detail"
+  const line = []
+  if (trade.entry) line.push(`Entry ${trade.entry}`)
+  if (trade.exit) line.push(`Exit ${trade.exit}`)
+  line.push(`Risk ${trade.riskPercent}%`)
   detail.append(
     paragraph("meta", trade.day),
-    paragraph("meta", `Entry ${trade.entry} · Exit ${trade.exit} · Risk ${trade.riskPercent}%`),
+    paragraph("meta", line.join(" · ")),
   )
   if (trade.feelingNote) detail.append(paragraph("", trade.feelingNote))
   if (trade.whatWentWrong) detail.append(paragraph("", `What went wrong: ${trade.whatWentWrong}`))

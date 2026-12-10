@@ -41,6 +41,31 @@ test("the screen uses the journal's words", async () => {
   assert.equal(screen.includes('["calm", "Calm"]'), false)
 })
 
+test("the day screen does not ask for entry, exit, or what went wrong", async () => {
+  const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
+  const historyAt = screen.indexOf("function historyDetail")
+  const dayScreen = screen.slice(0, historyAt)
+  const historyScreen = screen.slice(historyAt, screen.indexOf("function historyItem"))
+
+  assert.equal(dayScreen.includes('field("Entry"'), false)
+  assert.equal(dayScreen.includes('field("Exit"'), false)
+  assert.equal(dayScreen.includes("What went wrong"), false)
+  assert.equal(dayScreen.includes("went-wrong"), false)
+  assert.equal(dayScreen.includes("diary-wrong"), false)
+  assert.equal(dayScreen.includes('read("entry")'), false)
+  assert.equal(dayScreen.includes('read("exit")'), false)
+  assert.equal(dayScreen.includes("trade.entry"), false)
+  assert.equal(dayScreen.includes("trade.exit"), false)
+  assert.equal(dayScreen.includes("trade.whatWentWrong"), false)
+  assert.equal(dayScreen.includes("whatWentWrong"), false)
+  assert.equal(/what went wrong/i.test(dayScreen), false)
+  assert.match(dayScreen, /Feeling note/)
+  assert.match(dayScreen, /feeling-note/)
+  assert.match(historyScreen, /trade\.entry/)
+  assert.match(historyScreen, /trade\.exit/)
+  assert.match(historyScreen, /trade\.whatWentWrong/)
+})
+
 test("the journal file stays in this machine's folder", () => {
   assert.equal(
     journalDirectory({ JOURNAL_DIR: "D:\\notes" }, "win32", "C:\\Users\\Ada"),
@@ -86,8 +111,8 @@ test("a saved trade can be read back", async () => {
       day: "2026-12-07",
       pair: "EURUSD",
       direction: "long",
-      entry: "1.0850",
-      exit: "1.0870",
+      entry: "",
+      exit: "",
       riskPercent: "0.50",
       result: "win",
       feeling: "calm",
@@ -172,7 +197,9 @@ test("a saved trade can be edited and keeps its id", async () => {
     assert.equal(trades[0].result, "loss")
     assert.equal(trades[0].feeling, "revenge")
     assert.equal(trades[0].feelingNote, "I wanted it back.")
-    assert.equal(trades[0].whatWentWrong, "Chased the second entry.")
+    assert.equal(trades[0].entry, "")
+    assert.equal(trades[0].exit, "")
+    assert.equal(trades[0].whatWentWrong, "")
     assert.equal(trades[0].plan, "broke")
     assert.equal(trades[0].planSentence, "The plan was one trade.")
   })
@@ -206,7 +233,7 @@ test("a day diary can be saved and read back without a feeling note", async () =
     assert.deepEqual(saved, {
       day: "2026-12-07",
       feeling: "anxious",
-      whatWentWrong: "I kept watching after the plan was done.",
+      whatWentWrong: "",
     })
     assert.equal("feelingNote" in saved, false)
     assert.deepEqual(await journal.getDiary("2026-12-07"), saved)
@@ -242,7 +269,7 @@ test("a saved diary can be edited", async () => {
     assert.deepEqual(edited, {
       day: "2026-12-09",
       feeling: "anxious",
-      whatWentWrong: "Left the desk early.",
+      whatWentWrong: "",
     })
     assert.equal("feelingNote" in edited, false)
     assert.equal(await journal.getDiary("2026-12-07"), null)
@@ -300,14 +327,103 @@ test("a trade and a diary do not require each other", async () => {
   })
 })
 
-test("entry and exit are kept as the trader typed them", async () => {
+test("a trade can be saved without entry, exit, or what went wrong", async () => {
   await withJournal(async (journal) => {
-    const saved = await journal.saveTrade(
-      aTrade({ entry: "London open", exit: "a bit after 11" }),
-    )
-    assert.equal(saved.entry, "London open")
-    assert.equal(saved.exit, "a bit after 11")
+    const input = aTrade()
+    delete input.entry
+    delete input.exit
+    delete input.whatWentWrong
+    const saved = await journal.saveTrade(input)
+    assert.equal(saved.entry, "")
+    assert.equal(saved.exit, "")
+    assert.equal(saved.whatWentWrong, "")
+    assert.equal(saved.feelingNote, "Waited for the level.")
+    const stored = (await journal.listTrades("2026-12-07"))[0]
+    assert.equal(stored.entry, "")
+    assert.equal(stored.exit, "")
+    assert.equal(stored.whatWentWrong, "")
+    assert.equal(stored.feelingNote, "Waited for the level.")
   })
+})
+
+test("editing a stored trade keeps its entry, exit, and what went wrong", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const file = join(directory, "journal.json")
+  await writeFile(
+    file,
+    JSON.stringify({
+      trades: [
+        {
+          id: "trade-1",
+          day: "2026-12-07",
+          pair: "EURUSD",
+          direction: "long",
+          entry: "London open",
+          exit: "a bit after 11",
+          riskPercent: "0.50",
+          result: "win",
+          feeling: "calm",
+          feelingNote: "Steady.",
+          whatWentWrong: "Moved the stop.",
+          plan: "followed",
+          planSentence: "One trade.",
+        },
+      ],
+      diaries: [],
+    }),
+  )
+  const journal = await openJournal(directory)
+  try {
+    const edited = await journal.updateTrade(
+      "trade-1",
+      aTrade({
+        pair: "GBPJPY",
+        entry: "1.2000",
+        exit: "1.1000",
+        whatWentWrong: "Chased it.",
+        feelingNote: "I wanted it back.",
+      }),
+    )
+    assert.equal(edited.pair, "GBPJPY")
+    assert.equal(edited.feelingNote, "I wanted it back.")
+    assert.equal(edited.entry, "London open")
+    assert.equal(edited.exit, "a bit after 11")
+    assert.equal(edited.whatWentWrong, "Moved the stop.")
+    const stored = (await journal.listTrades())[0]
+    assert.equal(stored.entry, "London open")
+    assert.equal(stored.exit, "a bit after 11")
+    assert.equal(stored.whatWentWrong, "Moved the stop.")
+  } finally {
+    await journal.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("editing a stored diary keeps what went wrong", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "trading-journal-"))
+  const file = join(directory, "journal.json")
+  await writeFile(
+    file,
+    JSON.stringify({
+      trades: [],
+      diaries: [{ day: "2026-12-07", feeling: "anxious", whatWentWrong: "Rushed the last one." }],
+    }),
+  )
+  const journal = await openJournal(directory)
+  try {
+    const edited = await journal.updateDiary("2026-12-07", {
+      day: "2026-12-07",
+      feeling: "calm",
+      whatWentWrong: "Left the desk early.",
+    })
+    assert.equal(edited.feeling, "calm")
+    assert.equal(edited.whatWentWrong, "Rushed the last one.")
+    assert.equal("feelingNote" in edited, false)
+    assert.equal((await journal.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
+  } finally {
+    await journal.close()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 test("a rejected edit leaves the saved trade as it was", async () => {
@@ -327,7 +443,9 @@ test("the journal is still there after it is opened again", async () => {
     const again = await openJournal(directory)
     try {
       assert.equal((await again.listTrades("2026-12-07"))[0].feelingNote, "Steady.")
-      assert.equal((await again.getDiary("2026-12-07")).whatWentWrong, "Nothing.")
+      assert.equal((await again.listTrades("2026-12-07"))[0].entry, "")
+      assert.equal((await again.getDiary("2026-12-07")).feeling, "calm")
+      assert.equal((await again.getDiary("2026-12-07")).whatWentWrong, "")
     } finally {
       await again.close()
     }
@@ -360,7 +478,8 @@ test("saves that overlap are all kept", async () => {
       (await journal.listTrades("2026-12-07")).map((trade) => trade.pair).sort(),
       ["EURUSD", "GBPUSD", "USDJPY"],
     )
-    assert.equal((await journal.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
+    assert.equal((await journal.getDiary("2026-12-07")).feeling, "calm")
+    assert.equal((await journal.getDiary("2026-12-07")).whatWentWrong, "")
   })
 })
 
@@ -442,8 +561,11 @@ test("an old journal.json is copied into sqlite once and then left unchanged", a
     const trades = await journal.listTrades("2026-12-07")
     assert.equal(trades.length, 1)
     assert.equal(trades[0].id, "trade-1")
+    assert.equal(trades[0].entry, "1.0850")
+    assert.equal(trades[0].exit, "1.0870")
     assert.equal(trades[0].feelingNote, "Steady.")
     assert.equal((await journal.getDiary("2026-12-07")).feeling, "anxious")
+    assert.equal((await journal.getDiary("2026-12-07")).whatWentWrong, "Rushed the last one.")
 
     await journal.saveTrade(aTrade({ day: "2026-12-08", pair: "USDJPY" }))
     await journal.deleteTrade("trade-1")

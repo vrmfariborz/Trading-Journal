@@ -106,8 +106,8 @@ function tradeFrom(input, id) {
     day: requireDay(input.day),
     pair: requireText(input.pair, "the pair"),
     direction: requireChoice(input.direction, DIRECTION_SET, "long or short"),
-    entry: requireText(input.entry, "the entry"),
-    exit: requireText(input.exit, "the exit"),
+    entry: optionalText(input.entry, "the entry"),
+    exit: optionalText(input.exit, "the exit"),
     riskPercent: requireRisk(input.riskPercent),
     result: requireChoice(input.result, RESULT_SET, "win, loss, or break even"),
     feeling: requireChoice(input.feeling, FEELING_SET, "a feeling"),
@@ -270,7 +270,7 @@ function prepare(db) {
       WHERE id = ?
     `),
     deleteTrade: db.prepare("DELETE FROM trades WHERE id = ?"),
-    tradeById: db.prepare("SELECT id FROM trades WHERE id = ?"),
+    tradeById: db.prepare("SELECT entry, exit, whatWentWrong FROM trades WHERE id = ?"),
     insertDiary: db.prepare("INSERT INTO diaries (day, feeling, whatWentWrong) VALUES (?, ?, ?)"),
     updateDiary: db.prepare("UPDATE diaries SET day = ?, feeling = ?, whatWentWrong = ? WHERE day = ?"),
     deleteDiary: db.prepare("DELETE FROM diaries WHERE day = ?"),
@@ -415,6 +415,9 @@ function journalApi(db, statements) {
   return {
     async saveTrade(input) {
       const trade = tradeFrom(input, randomUUID())
+      trade.entry = ""
+      trade.exit = ""
+      trade.whatWentWrong = ""
       await write(() => {
         insertTrade(statements, trade)
       })
@@ -424,9 +427,13 @@ function journalApi(db, statements) {
     async updateTrade(id, input) {
       const trade = tradeFrom(input, id)
       await write(() => {
-        if (!statements.tradeById.get(id)) {
+        const stored = statements.tradeById.get(id)
+        if (!stored) {
           throw new JournalError("That trade is not in the journal.")
         }
+        trade.entry = stored.entry
+        trade.exit = stored.exit
+        trade.whatWentWrong = stored.whatWentWrong
         statements.updateTrade.run(
           trade.day,
           trade.pair,
@@ -457,6 +464,7 @@ function journalApi(db, statements) {
 
     async saveDiary(input) {
       const diary = diaryFrom(input)
+      diary.whatWentWrong = ""
       await write(() => {
         if (statements.diaryByDay.get(diary.day)) {
           throw new JournalError("This day already has a diary.")
@@ -470,12 +478,14 @@ function journalApi(db, statements) {
       requireDay(day)
       const diary = diaryFrom(input)
       await write(() => {
-        if (!statements.diaryByDay.get(day)) {
+        const stored = statements.diaryByDay.get(day)
+        if (!stored) {
           throw new JournalError("That day does not have a diary.")
         }
         if (diary.day !== day && statements.diaryByDay.get(diary.day)) {
           throw new JournalError("This day already has a diary.")
         }
+        diary.whatWentWrong = stored.whatWentWrong
         statements.updateDiary.run(diary.day, diary.feeling, diary.whatWentWrong, day)
       })
       return copyDiary(diary)

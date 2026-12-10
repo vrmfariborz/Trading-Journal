@@ -16,9 +16,11 @@ If that folder already has a `journal.json` from an older version, the app copie
 
 ## What you can record
 
-A trade has a pair, long or short, entry, exit, the risk percent you type, a result (win, loss, or break even), a feeling (calm, anxious, revenge, FOMO, or distracted), a feeling note, what went wrong, and followed or broke plus a sentence. Entry and exit are whatever you type: a price, a time, or both. The result is the one you choose. The app does not calculate it, and it does not keep pips, money amounts, or a library of plan rules.
+A trade has a pair, long or short, the risk percent you type, a result (win, loss, or break even), a feeling (calm, anxious, revenge, FOMO, or distracted), a feeling note, and followed or broke plus a sentence. The result is the one you choose. The app does not calculate it, and it does not keep pips, money amounts, or a library of plan rules.
 
-A diary is one per day you pick. It has the same five feelings and a note for what went wrong that day.
+A diary is one per day you pick. It has the same five feelings.
+
+A trade or diary saved by an older version can still hold an entry, an exit, and a note for what went wrong. Those stay in the file. History can still show an entry, an exit, and what went wrong on an older trade.
 
 You can edit a trade or a diary after saving it. Delete removes that trade or that diary. There is no trash and no undo. Deleting a diary leaves that day's trades.
 
