@@ -11,7 +11,18 @@
     <div class="shell">
       <div class="top">
         <header>
-          <h1>Trading Journal</h1>
+          <div class="mast">
+            <h1>Trading Journal</h1>
+            <div id="portfolio" class="portfolio">
+              <button type="button" id="portfolio-current" aria-expanded="false" aria-controls="portfolio-menu">Main</button>
+              <div id="portfolio-menu" hidden>
+                <div id="portfolio-list"></div>
+                <button type="button" id="portfolio-new">New portfolio</button>
+                <button type="button" id="portfolio-rename">Rename</button>
+                <button type="button" id="portfolio-delete" hidden>Delete</button>
+              </div>
+            </div>
+          </div>
           <button type="button" id="settings">Settings</button>
         </header>
         <nav class="tabs" aria-label="Journal">
@@ -95,6 +106,26 @@
         <input id="dark-mode" type="checkbox" role="switch" />
         Dark mode
       </label>
+    </dialog>
+    <dialog id="portfolio-name-modal" aria-labelledby="portfolio-name-title">
+      <h2 id="portfolio-name-title">New portfolio</h2>
+      <div class="field">
+        <label for="portfolio-name">Name</label>
+        <input id="portfolio-name" type="text" autocomplete="off" />
+      </div>
+      <p id="portfolio-name-note" role="alert"></p>
+      <div class="row">
+        <button type="button" id="portfolio-name-save" class="primary">Save</button>
+        <button type="button" id="portfolio-name-close">Close</button>
+      </div>
+    </dialog>
+    <dialog id="portfolio-delete-modal" aria-labelledby="portfolio-delete-title">
+      <h2 id="portfolio-delete-title">Delete this portfolio?</h2>
+      <p>Its trades, diary, and pictures are removed. There is no undo.</p>
+      <div class="row">
+        <button type="button" id="portfolio-delete-confirm" class="danger">Delete</button>
+        <button type="button" id="portfolio-delete-close">Close</button>
+      </div>
     </dialog>
     <script type="module" src="renderer.js"></script>
   </body>

@@ -31,4 +31,9 @@ contextBridge.exposeInMainWorld("journalApi", {
   chooseFolder: () => call("journal:chooseFolder"),
   useFolder: (directory) => call("journal:useFolder", directory),
   setDark: (on) => call("journal:setDark", on),
+  portfolios: () => call("journal:portfolios"),
+  usePortfolio: (id) => call("journal:usePortfolio", id),
+  addPortfolio: (name) => call("journal:addPortfolio", name),
+  renamePortfolio: (name) => call("journal:renamePortfolio", name),
+  removePortfolio: () => call("journal:removePortfolio"),
 })

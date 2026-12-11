@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs"
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { workbook } from "./sheet.js"
@@ -10,7 +10,12 @@ const JSON_NAME = "journal.json"
 const DATABASE_NAME = "journal.sqlite"
 const FOLDER_FILE = "folder.txt"
 const DARK_FILE = "dark.txt"
+const NAME_FILE = "name.txt"
+const OPEN_FILE = "open.txt"
+const MAIN_ID = "main"
+const MAIN_NAME = "Main"
 const SCREENSHOTS = "screenshots"
+const PORTFOLIO_ID = /^[A-Za-z0-9-]+$/
 const PICTURE_NAME = /^\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.(png|jpg)$/
 const IMPORTED_KEY = "json_imported"
 const EXPORT_HEADERS = [
@@ -630,6 +635,193 @@ export async function openJournal(directory, options = {}) {
     }
     throw error
   }
+}
+
+async function moveEntry(from, to) {
+  if (!(await fileExists(from))) return
+  await rename(from, to)
+}
+
+async function readPortfolios(directory) {
+  let entries
+  try {
+    entries = await readdir(directory, { withFileTypes: true })
+  } catch (error) {
+    if (error && error.code === "ENOENT") return []
+    throw error
+  }
+  const found = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !PORTFOLIO_ID.test(entry.name)) continue
+    const nameFile = path.join(directory, entry.name, NAME_FILE)
+    let text
+    try {
+      text = await readFile(nameFile, "utf8")
+    } catch (error) {
+      if (error && error.code === "ENOENT") continue
+      throw error
+    }
+    const name = text.trim()
+    if (!name) continue
+    found.push({ id: entry.name, name })
+  }
+  found.sort((left, right) => {
+    if (left.name < right.name) return -1
+    if (left.name > right.name) return 1
+    if (left.id < right.id) return -1
+    if (left.id > right.id) return 1
+    return 0
+  })
+  return found
+}
+
+function requirePortfolioName(value) {
+  if (typeof value !== "string" || /[\r\n]/.test(value) || value.trim() === "") {
+    throw new JournalError("Enter a portfolio name.")
+  }
+  return value.trim()
+}
+
+function requireFreshName(list, name, exceptId) {
+  if (list.some((item) => item.name === name && item.id !== exceptId)) {
+    throw new JournalError("That portfolio name is already used.")
+  }
+}
+
+async function ensurePortfolios(directory) {
+  if ((await readPortfolios(directory)).length > 0) return
+  const portfolioDir = path.join(directory, MAIN_ID)
+  await mkdir(portfolioDir, { recursive: true })
+  for (const name of [DATABASE_NAME, `${DATABASE_NAME}-journal`, `${DATABASE_NAME}-wal`, `${DATABASE_NAME}-shm`, JSON_NAME, SCREENSHOTS]) {
+    await moveEntry(path.join(directory, name), path.join(portfolioDir, name))
+  }
+  const nameFile = path.join(portfolioDir, NAME_FILE)
+  if (!(await fileExists(nameFile))) {
+    await writeFile(nameFile, `${MAIN_NAME}\n`, "utf8")
+  }
+}
+
+async function rememberOpenPortfolio(directory, id) {
+  await writeFile(path.join(directory, OPEN_FILE), `${id}\n`, "utf8")
+}
+
+async function rememberedPortfolio(directory, list) {
+  try {
+    const text = (await readFile(path.join(directory, OPEN_FILE), "utf8")).trim()
+    if (PORTFOLIO_ID.test(text) && list.some((item) => item.id === text)) return text
+  } catch (error) {
+    if (!error || error.code !== "ENOENT") throw error
+  }
+  return ""
+}
+
+function portfolioApi(directory, options, holder) {
+  async function become(item, opened) {
+    const previous = holder.journal
+    holder.journal = opened
+    holder.current = { id: item.id, name: item.name }
+    await previous.close()
+    await rememberOpenPortfolio(directory, item.id)
+  }
+
+  return {
+    currentPortfolio() {
+      return { id: holder.current.id, name: holder.current.name }
+    },
+
+    listPortfolios() {
+      return readPortfolios(directory)
+    },
+
+    async usePortfolio(id) {
+      if (typeof id !== "string" || !PORTFOLIO_ID.test(id)) {
+        throw new JournalError("That portfolio is not in this folder.")
+      }
+      if (id === holder.current.id) return
+      const found = (await readPortfolios(directory)).find((item) => item.id === id)
+      if (!found) throw new JournalError("That portfolio is not in this folder.")
+      const opened = await openJournal(path.join(directory, id), options)
+      await become(found, opened)
+    },
+
+    async addPortfolio(name) {
+      const clean = requirePortfolioName(name)
+      requireFreshName(await readPortfolios(directory), clean)
+      const id = randomUUID()
+      const portfolioDir = path.join(directory, id)
+      await mkdir(portfolioDir)
+      let opened
+      try {
+        await writeFile(path.join(portfolioDir, NAME_FILE), `${clean}\n`, "utf8")
+        opened = await openJournal(portfolioDir, options)
+      } catch (error) {
+        if (opened) await opened.close()
+        await rm(portfolioDir, { recursive: true, force: true })
+        throw error
+      }
+      await become({ id, name: clean }, opened)
+    },
+
+    async renamePortfolio(name) {
+      const clean = requirePortfolioName(name)
+      const id = holder.current.id
+      requireFreshName(await readPortfolios(directory), clean, id)
+      if (clean === holder.current.name) return
+      await writeFile(path.join(directory, id, NAME_FILE), `${clean}\n`, "utf8")
+      holder.current = { id, name: clean }
+    },
+
+    async removePortfolio() {
+      const list = await readPortfolios(directory)
+      if (list.length < 2) throw new JournalError("The only portfolio stays.")
+      const next = list.find((item) => item.id !== holder.current.id)
+      const removing = holder.current.id
+      const opened = await openJournal(path.join(directory, next.id), options)
+      await become(next, opened)
+      await rm(path.join(directory, removing), { recursive: true, force: true })
+    },
+
+    saveTrade: (input) => holder.journal.saveTrade(input),
+    updateTrade: (id, input) => holder.journal.updateTrade(id, input),
+    deleteTrade: (id) => holder.journal.deleteTrade(id),
+    listTrades: (day) => holder.journal.listTrades(day),
+    keepPicture: (bytes, previous) => holder.journal.keepPicture(bytes, previous),
+    setTradePicture: (id, bytes) => holder.journal.setTradePicture(id, bytes),
+    discardPicture: (name) => holder.journal.discardPicture(name),
+    removePicture: (id) => holder.journal.removePicture(id),
+    picturePath: (name) => holder.journal.picturePath(name),
+    saveDiary: (input) => holder.journal.saveDiary(input),
+    updateDiary: (day, input) => holder.journal.updateDiary(day, input),
+    deleteDiary: (day) => holder.journal.deleteDiary(day),
+    getDiary: (day) => holder.journal.getDiary(day),
+    listDays: () => holder.journal.listDays(),
+    exportTrades: (from, to) => holder.journal.exportTrades(from, to),
+    close: () => holder.journal.close(),
+  }
+}
+
+export async function openPortfolios(directory, options = {}) {
+  await mkdir(directory, { recursive: true })
+  // A journal file already in this folder becomes the portfolio named Main.
+  // folder.txt and dark.txt stay in the default folder, and this folder is not renamed.
+  await ensurePortfolios(directory)
+  const list = await readPortfolios(directory)
+  if (list.length === 0) {
+    throw new JournalError("The journal file on this machine could not be read.")
+  }
+  const remembered = await rememberedPortfolio(directory, list)
+  const chosen = list.find((item) => item.id === remembered) || list.find((item) => item.id === MAIN_ID) || list[0]
+  const holder = {
+    journal: await openJournal(path.join(directory, chosen.id), options),
+    current: { id: chosen.id, name: chosen.name },
+  }
+  try {
+    await rememberOpenPortfolio(directory, chosen.id)
+  } catch (error) {
+    await holder.journal.close()
+    throw error
+  }
+  return portfolioApi(directory, options, holder)
 }
 
 function journalApi(db, statements, directory, now) {

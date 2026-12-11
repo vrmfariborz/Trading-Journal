@@ -28,6 +28,12 @@ let historyPageNumber = 0
 let renderCount = 0
 let savingDiary = false
 let savingTrade = false
+let portfolioId = ""
+let portfolioName = "Main"
+let portfolios = []
+let portfolioNameMode = "new"
+let savingPortfolio = false
+let portfolioEpoch = 0
 
 function today() {
   const now = new Date()
@@ -132,15 +138,21 @@ function diaryFields() {
   }
 }
 
+function invalidatePortfolio() {
+  portfolioEpoch += 1
+}
+
 async function refresh() {
   const requested = day
   const viewingHistory = tab === "history"
+  const epoch = portfolioEpoch
   const [nextDays, nextTrades, nextDiary, nextAllTrades] = await Promise.all([
     api.listDays(),
     api.listTrades(requested),
     api.getDiary(requested),
     viewingHistory ? api.listTrades() : Promise.resolve(null),
   ])
+  if (epoch !== portfolioEpoch) return
   if (requested !== day || viewingHistory !== (tab === "history")) return
   days = nextDays
   trades = nextTrades
@@ -847,26 +859,136 @@ async function chooseJournalFolder() {
   try {
     const next = await api.chooseFolder()
     if (!next) return
+    invalidatePortfolio()
     await releaseHeldPicture()
     const stored = await api.useFolder(next)
     if (!stored) return
     showSavedFolder(stored)
-    day = today()
-    document.getElementById("day").value = day
-    diaryEditing = false
-    tradeEditing = null
-    historyOpen = null
-    historyLoaded = false
-    historyPageNumber = 0
-    trades = []
-    allTrades = []
-    days = []
-    diary = null
-    await refresh()
+    applyPortfolio(await api.portfolios())
+    await reloadOpenPortfolio()
   } catch (error) {
     setStatus(error.message)
   } finally {
     choosingFolder = false
+  }
+}
+
+function closePortfolioMenu() {
+  const menu = document.getElementById("portfolio-menu")
+  menu.hidden = true
+  document.getElementById("portfolio-current").setAttribute("aria-expanded", "false")
+}
+
+function renderPortfolio() {
+  document.getElementById("portfolio-current").textContent = portfolioName
+  const list = document.getElementById("portfolio-list")
+  list.replaceChildren()
+  for (const item of portfolios) {
+    if (item.id === portfolioId) continue
+    list.append(button(item.name, "", () => {
+      switchPortfolio(item.id)
+    }))
+  }
+  document.getElementById("portfolio-delete").hidden = portfolios.length < 2
+}
+
+function applyPortfolio(state) {
+  portfolioId = state.current.id
+  portfolioName = state.current.name
+  portfolios = state.list
+  renderPortfolio()
+}
+
+async function reloadOpenPortfolio() {
+  day = today()
+  document.getElementById("day").value = day
+  diaryEditing = false
+  tradeEditing = null
+  historyOpen = null
+  historyLoaded = false
+  historyPageNumber = 0
+  trades = []
+  allTrades = []
+  days = []
+  diary = null
+  await refresh()
+}
+
+async function switchPortfolio(id) {
+  closePortfolioMenu()
+  if (savingTrade || savingDiary || savingPortfolio || id === portfolioId) return
+  invalidatePortfolio()
+  setStatus("")
+  try {
+    await releaseHeldPicture()
+    applyPortfolio(await api.usePortfolio(id))
+    await reloadOpenPortfolio()
+  } catch (error) {
+    setStatus(error.message)
+  }
+}
+
+function togglePortfolioMenu() {
+  const menu = document.getElementById("portfolio-menu")
+  const opening = menu.hidden
+  menu.hidden = !opening
+  document.getElementById("portfolio-current").setAttribute("aria-expanded", opening ? "true" : "false")
+}
+
+function openPortfolioName(mode) {
+  closePortfolioMenu()
+  portfolioNameMode = mode
+  document.getElementById("portfolio-name-title").textContent = mode === "rename" ? "Rename portfolio" : "New portfolio"
+  const input = document.getElementById("portfolio-name")
+  input.value = mode === "rename" ? portfolioName : ""
+  document.getElementById("portfolio-name-note").textContent = ""
+  const modal = document.getElementById("portfolio-name-modal")
+  if (!modal.open) modal.showModal()
+  input.focus()
+}
+
+async function savePortfolioName() {
+  if (savingPortfolio) return
+  savingPortfolio = true
+  const note = document.getElementById("portfolio-name-note")
+  note.textContent = ""
+  const naming = portfolioNameMode
+  try {
+    const state = naming === "rename" ? await api.renamePortfolio(read("portfolio-name")) : await api.addPortfolio(read("portfolio-name"))
+    if (naming !== "rename") invalidatePortfolio()
+    applyPortfolio(state)
+    document.getElementById("portfolio-name-modal").close()
+    if (naming !== "rename") {
+      await releaseHeldPicture()
+      await reloadOpenPortfolio()
+    }
+  } catch (error) {
+    note.textContent = error.message
+  } finally {
+    savingPortfolio = false
+  }
+}
+
+function askDeletePortfolio() {
+  closePortfolioMenu()
+  if (portfolios.length < 2) return
+  const modal = document.getElementById("portfolio-delete-modal")
+  if (!modal.open) modal.showModal()
+}
+
+async function confirmDeletePortfolio() {
+  if (savingPortfolio) return
+  savingPortfolio = true
+  invalidatePortfolio()
+  try {
+    await releaseHeldPicture()
+    applyPortfolio(await api.removePortfolio())
+    document.getElementById("portfolio-delete-modal").close()
+    await reloadOpenPortfolio()
+  } catch (error) {
+    setStatus(error.message)
+  } finally {
+    savingPortfolio = false
   }
 }
 
@@ -877,6 +999,25 @@ function start() {
   }
   bindHistoryFilters()
   document.getElementById("settings").addEventListener("click", openSettings)
+  document.getElementById("portfolio-current").addEventListener("click", togglePortfolioMenu)
+  document.getElementById("portfolio-new").addEventListener("click", () => openPortfolioName("new"))
+  document.getElementById("portfolio-rename").addEventListener("click", () => openPortfolioName("rename"))
+  document.getElementById("portfolio-delete").addEventListener("click", askDeletePortfolio)
+  document.getElementById("portfolio-name-save").addEventListener("click", savePortfolioName)
+  document.getElementById("portfolio-name-close").addEventListener("click", () => {
+    document.getElementById("portfolio-name-modal").close()
+  })
+  document.getElementById("portfolio-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") savePortfolioName()
+  })
+  document.getElementById("portfolio-delete-confirm").addEventListener("click", confirmDeletePortfolio)
+  document.getElementById("portfolio-delete-close").addEventListener("click", () => {
+    document.getElementById("portfolio-delete-modal").close()
+  })
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("#portfolio")) return
+    closePortfolioMenu()
+  })
   document.getElementById("choose-folder").addEventListener("click", chooseJournalFolder)
   document.getElementById("close-settings").addEventListener("click", closeSettings)
   document.getElementById("dark-mode").addEventListener("change", changeDark)
@@ -898,6 +1039,9 @@ function start() {
   api.savedAt().then((savedFolder) => {
     showSavedFolder(savedFolder)
   })
+  api.portfolios().then((state) => {
+    applyPortfolio(state)
+  }).catch((error) => setStatus(error.message))
   refresh()
 }
 

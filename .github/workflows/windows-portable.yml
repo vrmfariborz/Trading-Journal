@@ -74,6 +74,6 @@ jobs:
 
             Node.js is not required, and there is no setup wizard. Windows may ask you to confirm that you trust the program the first time it opens.
 
-            The journal is saved on this machine at `%APPDATA%\TradingJournal\journal.sqlite`.
+            The journal is saved on this machine in `%APPDATA%\TradingJournal`. Each portfolio is its own folder there.
 
             This zip was built on Windows from the merged code.

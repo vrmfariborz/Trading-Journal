@@ -176,7 +176,7 @@ export async function runSmoke(win) {
     await shoot(win, "03-history.png")
     await win.webContents.executeJavaScript(backToDay, true)
 
-    const saved = await openJournal(journalDirectory())
+    const saved = await openJournal(path.join(journalDirectory(), "main"))
     const trades = await saved.listTrades("2026-12-07")
     const diary = await saved.getDiary("2026-12-07")
     if (
@@ -196,7 +196,7 @@ export async function runSmoke(win) {
     await win.webContents.executeJavaScript(editAndDelete, true)
     await shoot(win, "04-after-delete.png")
 
-    const after = await openJournal(journalDirectory())
+    const after = await openJournal(path.join(journalDirectory(), "main"))
     if ((await after.listTrades()).length !== 0 || (await after.getDiary("2026-12-07")) !== null) {
       throw new Error("Delete left something in the journal.")
     }

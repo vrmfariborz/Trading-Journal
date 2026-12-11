@@ -23,7 +23,7 @@ const START_TEXT = [
   "Unzip this folder, then double-click TradingJournal.exe.",
   "Node.js is not required, and there is no setup wizard.",
   "",
-  "The journal is saved on this machine at %APPDATA%\\TradingJournal\\journal.sqlite.",
+  "The journal is saved on this machine in %APPDATA%\\TradingJournal. Each portfolio is its own folder there.",
   "",
 ].join("\r\n")
 
