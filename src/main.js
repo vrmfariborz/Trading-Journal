@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises"
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } from "electron"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { JournalError, darkMode, journalFolder, openJournal, rememberDarkMode, rememberJournalFolder } from "./journal.js"
+import { JournalError, darkMode, journalFolder, openPortfolios, rememberDarkMode, rememberJournalFolder } from "./journal.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -45,11 +45,18 @@ if (!gotLock) {
     return next
   }
 
+  function portfolioView() {
+    return journal.listPortfolios().then((list) => ({
+      current: journal.currentPortfolio(),
+      list,
+    }))
+  }
+
   async function useFolder(next) {
     if (typeof next !== "string" || next.trim() === "" || next === folder) return folder
     let opened
     try {
-      opened = await openJournal(next)
+      opened = await openPortfolios(next)
     } catch (error) {
       if (error instanceof JournalError) throw error
       throw new JournalError("The journal could not be opened.")
@@ -128,6 +135,23 @@ if (!gotLock) {
     on("journal:chooseFolder", () => pickFolder())
     on("journal:useFolder", (next) => useFolder(next))
     on("journal:setDark", (on) => useDark(on))
+    on("journal:portfolios", () => portfolioView())
+    on("journal:usePortfolio", async (id) => {
+      await journal.usePortfolio(id)
+      return portfolioView()
+    })
+    on("journal:addPortfolio", async (name) => {
+      await journal.addPortfolio(name)
+      return portfolioView()
+    })
+    on("journal:renamePortfolio", async (name) => {
+      await journal.renamePortfolio(name)
+      return portfolioView()
+    })
+    on("journal:removePortfolio", async () => {
+      await journal.removePortfolio()
+      return portfolioView()
+    })
   }
 
   function createWindow() {
@@ -172,7 +196,7 @@ if (!gotLock) {
     try {
       dark = await darkMode()
       folder = await journalFolder()
-      journal = await openJournal(folder)
+      journal = await openPortfolios(folder)
       register()
       await createWindow()
       if (process.env.JOURNAL_SMOKE === "1") {

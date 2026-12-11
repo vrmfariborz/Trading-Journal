@@ -5,7 +5,7 @@ alwaysApply: true
 
 Read AGENTS.md before changing the journal. That file is the map.
 
-The Windows journal file stays at %APPDATA%\TradingJournal\journal.sqlite unless Settings has chosen another folder. That choice is folder.txt in the default folder. The journal file is not moved. JOURNAL_DIR is the test override. Dark mode is dark.txt in that same default folder. The file contains on when dark mode is on. Off removes the file.
+Portfolios live in the folder Settings shows. On Windows that folder is %APPDATA%\TradingJournal unless Settings has chosen another. Each portfolio is a folder there, with its own journal.sqlite and screenshots. An existing journal in that folder becomes the portfolio named Main. Renaming a portfolio does not move its folder. Changing the Settings folder does not move portfolios. The choice of folder is folder.txt in the default folder. JOURNAL_DIR is the test override. Dark mode is dark.txt in that same default folder, one setting for the whole app. The file contains on when dark mode is on. Off removes the file.
 
 Do not change the SQLite tables, History search, or History filters unless the task says so.
 

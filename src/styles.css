@@ -89,9 +89,56 @@ h1 {
 
 header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.mast {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.portfolio {
+  position: relative;
+}
+
+#portfolio-current {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: transparent;
+  min-height: 2.15rem;
+}
+
+#portfolio-current::after {
+  content: " ▾";
+  color: var(--muted);
+}
+
+#portfolio-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  min-width: 14rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+#portfolio-menu button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
 }
 
 h2 {
@@ -417,6 +464,7 @@ button {
   border-radius: 999px;
   background: transparent;
   min-height: 2.15rem;
+  flex: none;
 }
 
 button.primary,
@@ -426,7 +474,10 @@ button.primary,
   color: var(--on-accent);
 }
 
-#close-settings {
+#close-settings,
+#portfolio-name-close,
+#portfolio-delete-close,
+#export-close {
   background: transparent;
 }
 
@@ -491,8 +542,13 @@ button.history-row:hover {
 }
 
 #settings:hover,
+#portfolio-current:hover,
 #close-settings:hover,
-button.danger:hover {
+#portfolio-name-close:hover,
+#portfolio-delete-close:hover,
+#export-close:hover,
+button.danger:hover,
+#portfolio-menu button:hover {
   background: var(--hover);
 }
 
@@ -539,11 +595,9 @@ footer {
   background: color-mix(in srgb, var(--loss) 12%, var(--card));
 }
 
-#export-close {
-  background: transparent;
-}
-
-#settings-modal {
+#settings-modal,
+#portfolio-name-modal,
+#portfolio-delete-modal {
   width: min(28rem, calc(100vw - 2rem));
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -553,11 +607,15 @@ footer {
   box-shadow: var(--shadow);
 }
 
-#settings-modal::backdrop {
+#settings-modal::backdrop,
+#portfolio-name-modal::backdrop,
+#portfolio-delete-modal::backdrop {
   background: rgba(28, 25, 21, 0.48);
 }
 
-#settings-title {
+#settings-title,
+#portfolio-name-title,
+#portfolio-delete-title {
   margin: 0 0 0.9rem;
   color: var(--ink);
   font-size: 1.25rem;
@@ -565,8 +623,22 @@ footer {
   text-transform: none;
 }
 
-#settings-modal p {
+#settings-modal p,
+#portfolio-delete-modal p,
+#portfolio-name-note {
   margin: 0.35rem 0;
+}
+
+#portfolio-name-note {
+  min-height: 0;
+  color: var(--loss);
+}
+
+#portfolio-name-note:not(:empty) {
+  margin: 0.15rem 0 0.35rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--loss) 12%, var(--card));
 }
 
 #settings-modal p:first-of-type {
