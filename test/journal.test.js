@@ -73,6 +73,22 @@ test("the first tab is Journal", async () => {
   assert.equal(page.includes("One forex day trader. On this machine only."), false)
 })
 
+test("the feeling note and the sentence are written in their own direction", async () => {
+  const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
+  const control = screen.slice(screen.indexOf("function textControl"), screen.indexOf("function selectControl"))
+  const card = screen.slice(screen.indexOf("function tradeCard"), screen.indexOf("function renderTrades"))
+  const detail = screen.slice(screen.indexOf("function historyDetail"), screen.indexOf("function historyItem"))
+
+  assert.match(control, /textarea/)
+  assert.match(control, /dir = "auto"/)
+  assert.match(card, /trade\.feelingNote/)
+  assert.match(card, /trade\.planSentence/)
+  assert.match(card, /dir = "auto"/)
+  assert.match(detail, /trade\.feelingNote/)
+  assert.match(detail, /trade\.planSentence/)
+  assert.match(detail, /dir = "auto"/)
+})
+
 test("the screen uses the journal's words", async () => {
   const screen = await readFile(new URL("../src/renderer.js", import.meta.url), "utf8")
   assert.match(screen, /from "\.\/words\.js"/)
@@ -246,6 +262,20 @@ test("a trade without a pair is refused and not kept", async () => {
   await withJournal(async (journal) => {
     await assert.rejects(() => journal.saveTrade(aTrade({ pair: "   " })), /pair/i)
     assert.deepEqual(await journal.listTrades("2026-12-07"), [])
+  })
+})
+
+test("a trade is saved when the feeling note and the sentence are empty", async () => {
+  await withJournal(async (journal) => {
+    const saved = await journal.saveTrade(aTrade({ feelingNote: "   ", planSentence: "" }))
+    assert.equal(saved.feelingNote, "")
+    assert.equal(saved.planSentence, "")
+    const stored = (await journal.listTrades("2026-12-07"))[0]
+    assert.equal(stored.feelingNote, "")
+    assert.equal(stored.planSentence, "")
+    const edited = await journal.updateTrade(saved.id, aTrade({ feelingNote: "", planSentence: "  " }))
+    assert.equal(edited.feelingNote, "")
+    assert.equal(edited.planSentence, "")
   })
 })
 

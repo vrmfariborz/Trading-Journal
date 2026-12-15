@@ -71,6 +71,7 @@ function textControl(tag, id, value, placeholder) {
   node.value = value || ""
   if (placeholder) node.placeholder = placeholder
   if (tag === "input") node.autocomplete = "off"
+  if (tag === "textarea") node.dir = "auto"
   return node
 }
 
@@ -103,6 +104,19 @@ function paragraph(className, text) {
   const node = document.createElement("p")
   if (className) node.className = className
   node.textContent = text
+  return node
+}
+
+function planLine(label, sentence) {
+  const node = document.createElement("p")
+  if (!sentence) {
+    node.textContent = `${label}.`
+    return node
+  }
+  const words = document.createElement("span")
+  words.dir = "auto"
+  words.textContent = sentence
+  node.append(`${label}. `, words)
   return node
 }
 
@@ -531,9 +545,13 @@ function tradeCard(trade) {
     paragraph("meta", `Risk ${trade.riskPercent}%`),
     paragraph("", `${LABELS[trade.result] || trade.result} · ${LABELS[trade.feeling] || trade.feeling}`),
   )
-  if (trade.feelingNote) card.append(paragraph("", trade.feelingNote))
+  if (trade.feelingNote) {
+    const note = paragraph("", trade.feelingNote)
+    note.dir = "auto"
+    card.append(note)
+  }
   const planWord = LABELS[trade.plan] || trade.plan
-  card.append(paragraph("", `${planWord}. ${trade.planSentence}`))
+  card.append(planLine(planWord, trade.planSentence))
   const edit = button("Edit", "edit-trade", () => {
     openTrade(trade.id)
   })
@@ -580,9 +598,13 @@ function historyDetail(trade) {
     paragraph("meta", trade.day),
     paragraph("meta", line.join(" · ")),
   )
-  if (trade.feelingNote) detail.append(paragraph("", trade.feelingNote))
+  if (trade.feelingNote) {
+    const note = paragraph("", trade.feelingNote)
+    note.dir = "auto"
+    detail.append(note)
+  }
   if (trade.whatWentWrong) detail.append(paragraph("", `What went wrong: ${trade.whatWentWrong}`))
-  detail.append(paragraph("", `${word(trade.plan)}. ${trade.planSentence}`))
+  detail.append(planLine(word(trade.plan), trade.planSentence))
   const edit = button("Edit", "edit-trade", () => {
     historyOpen = trade.id
     openTrade(trade.id)
