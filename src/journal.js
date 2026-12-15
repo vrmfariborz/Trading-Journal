@@ -235,7 +235,7 @@ function tradeFrom(input, id) {
     feelingNote: optionalText(input.feelingNote, "the feeling note"),
     whatWentWrong: optionalText(input.whatWentWrong, "what went wrong"),
     plan: requireChoice(input.plan, PLAN_SET, "followed or broke"),
-    planSentence: requireText(input.planSentence, "a sentence for followed or broke"),
+    planSentence: optionalText(input.planSentence, "the sentence"),
     picture: pictureFileName(input.picture),
   }
 }
